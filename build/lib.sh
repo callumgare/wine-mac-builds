@@ -219,22 +219,33 @@ tar_stamped_tree() {
 # can. A LaunchAgent can't read a removable volume (macOS privacy rules), so
 # <dir> and everything the script uses must be on the internal disk. The
 # job is stopped if this shell exits first or <limit-seconds> pass.
+# The job runs under gui-helper (build/gui-helper.c), built once into
+# WMB_GUI_HELPER_DIR (default ~/Library/Caches/wmb-gui-helper) and kept:
+# macOS's privacy prompts (Wine asks for the microphone) then name the
+# helper, and one answer covers every build. Rebuilding it (a changed
+# source, a deleted folder) makes it new to macOS, which asks once more.
 gui_job() {
-    local dir="$1" name="$2" limit="$3" uid label job out status plist tail_pid rc
+    local dir="$1" name="$2" limit="$3" uid label job out status plist tail_pid rc helper
     uid="$(id -u)"
     launchctl print "gui/$uid" > /dev/null 2>&1 ||
         die "$(id -un) has no GUI session on this Mac; log in at the console (or via Screen Sharing)"
+    helper="${WMB_GUI_HELPER_DIR:-$HOME/Library/Caches/wmb-gui-helper}/gui-helper"
+    if [[ ! -x $helper ]]; then
+        mkdir -p "$(dirname "$helper")"
+        /usr/bin/clang -O2 -o "$helper.new" "$WMB_ROOT/build/gui-helper.c" && mv "$helper.new" "$helper" ||
+            die "couldn't build $helper from build/gui-helper.c"
+    fi
     label="wmb.$name.$$"
     job="$dir/$label.sh" out="$dir/$label.log" status="$dir/$label.exit" plist="$dir/$label.plist"
     mkdir -p "$dir"; rm -f "$status"; : > "$out"
     { echo '#!/bin/bash'; cat; } > "$job"
-    /usr/bin/python3 -I - "$plist" "$label" "$job" "$out" "$status" <<'PY'
+    /usr/bin/python3 -I - "$plist" "$label" "$helper" "$job" "$out" "$status" <<'PY'
 import plistlib, sys
-path, label, job, out, status = sys.argv[1:]
+path, label, helper, job, out, status = sys.argv[1:]
 cmd = '/bin/bash "$0" > "$1" 2>&1 < /dev/null; echo $? > "$2"'
 with open(path, "wb") as f:
     plistlib.dump({"Label": label, "RunAtLoad": True,
-                   "ProgramArguments": ["/bin/bash", "-c", cmd, job, out, status]}, f)
+                   "ProgramArguments": [helper, "/bin/bash", "-c", cmd, job, out, status]}, f)
 PY
     # shellcheck disable=SC2064
     trap "launchctl bootout 'gui/$uid/$label' > /dev/null 2>&1 || true; rm -f '$plist'" EXIT

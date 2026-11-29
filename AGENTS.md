@@ -220,12 +220,18 @@ projects.
   A pending prompt doesn't always stop `afplay`, but it always stops the
   Wine process that raised it: the smoke test's audio probe then prints
   nothing at all (only dyld lines) until its 120 s timeout. Wine's audio
-  setup raises the prompt in every new prefix. `wine` is unsigned, so
-  macOS keys the answer by the binary's path, and a build run from its own
-  folder asks again. smoke.sh therefore runs the tree from one fixed folder
-  (`~/Library/Caches/wmb-smoke/wine`, or `WMB_SMOKE_DIR`), where one Don't
-  Allow covers every later build. A tree run from anywhere else (a
-  regression run, an unpacked release) can still ask. Look for a pending
+  setup raises the prompt in every new prefix. `bin/wine` is ad-hoc signed
+  (by the linker), and macOS keys the answer by the binary's path and its
+  cdhash (the `csreq` of its row in the user's TCC.db): every build whose
+  `bin/wine` differs asks again, even from the same folder. So `gui_job`
+  (lib.sh) starts each GUI-session job under `build/gui-helper.c`, built
+  once into `~/Library/Caches/wmb-gui-helper` and kept: it spawns the job,
+  so it stays the job's responsible process, and macOS asks about
+  "gui-helper" instead of Wine. One Don't Allow then covers every build,
+  smoke and regression runs alike; sound still plays. Shown on meeka,
+  2026-11-30: with the helper denied, a `bin/wine` re-signed to a new
+  cdhash played sound in a fresh prefix without asking. Wine run any
+  other way (an unpacked release from a terminal) can still ask. Look for a pending
   prompt without the screen: a window owned by `UserNotificationCenter` at
   layer 8 in `CGWindowListCopyWindowInfo` (a few lines of Swift). Clicking
   it from a script needs Accessibility permission (osascript gets "not

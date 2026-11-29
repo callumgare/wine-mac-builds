@@ -42,13 +42,14 @@ LOG="$W/smoke"
 rm -rf "$LOG"; mkdir -p "$LOG"
 
 # Run the tree from one fixed folder, not the build's own. Wine's audio
-# setup makes macOS ask whether "wine" may use the microphone, and macOS
-# keys its answer for an unsigned program by its path: from each build's
-# own folder every build asked again, and the audio probe waited on the
-# unanswered question until it timed out (meeka, 2026-11-26). From a fixed
-# folder, one answer (Don't Allow) does for every later build. The copy is
-# an APFS clone, and running it from elsewhere also shows the tree is
-# relocatable. One smoke test at a time holds the folder.
+# setup makes macOS ask whether "wine" may use the microphone, and the
+# audio probe waits on an unanswered question until it times out (meeka,
+# 2026-11-26). A fixed folder isn't enough on its own: macOS keys the
+# answer for an ad-hoc signed program by its path and its cdhash, so every
+# build whose bin/wine differs asked again (2026-11-30). On a Mac, gui_job
+# runs the job under gui-helper (lib.sh), which macOS asks about instead,
+# once. The copy is an APFS clone, and running it from elsewhere also shows
+# the tree is relocatable. One smoke test at a time holds the folder.
 SMOKE_DIR="${WMB_SMOKE_DIR:-$HOME/Library/Caches/wmb-smoke}"
 mkdir -p "$SMOKE_DIR"
 until mkdir "$SMOKE_DIR/lock" 2>/dev/null; do
