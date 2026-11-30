@@ -6,6 +6,13 @@ every Wine release ([official builds are here](https://github.com/Gcenx/macOS_Wi
 They're aimed at providing builds of wine for apps that bundle it and for people who
 want a specific Wine version that will still be downloadable years from now.
 
+**Downloads: [wine-mac-builds.cals.cafe](https://wine-mac-builds.cals.cafe/).**
+The site lists every published build with its files, checksums, patches and
+test results, and describes each flavour. The same list is at
+[/v1/builds.json](https://wine-mac-builds.cals.cafe/v1/builds.json). The
+files themselves are this repository's
+[GitHub releases](https://github.com/callumgare/wine-mac-builds/releases).
+
 > **Status: first builds.** `wine-macfixes-11.22-build1` is the first published
 > build; others follow once they're checked. Published builds are permanent
 > (see Goals); unpublished drafts are not.
