@@ -34,15 +34,35 @@ clean_path() {
 
 sha256_of() { shasum -a 256 "$1" | cut -d' ' -f1; }
 
+# free_gb <dir>: the space available on the volume holding <dir>, in GB
+# (10^9 bytes), as Finder shows it: the volume's capacity for "important
+# usage", which counts purgeable space (update snapshots, caches) that macOS
+# frees when it's needed. df's figure, without it, if that can't be read.
+free_gb() {
+    local b
+    b="$(osascript -l JavaScript - "$1" 2>/dev/null <<'EOF'
+ObjC.import("Foundation");
+function run(argv) {
+    var v = Ref();
+    $.NSURL.fileURLWithPath(argv[0]).getResourceValueForKeyError(
+        v, $.NSURLVolumeAvailableCapacityForImportantUsageKey, null);
+    return v[0] ? String(v[0].js) : "";
+}
+EOF
+)" || b=""
+    if [[ $b =~ ^[0-9]+$ ]]; then echo $(( b / 1000000000 ))
+    else df -k "$1" | awk 'NR == 2 { print int($4 * 1024 / 1e9) }'; fi
+}
+
 # require_free_gb <dir> <GB> <what>: stop before starting <what> unless the
-# volume holding <dir> (or its nearest existing parent) has <GB> GB free, so
-# a full disk fails a build at the start rather than an hour in.
-# WMB_MIN_FREE_GB overrides <GB>; 0 skips the check.
+# volume holding <dir> (or its nearest existing parent) has <GB> GB free
+# (free_gb), so a full disk fails a build at the start rather than an hour
+# in. WMB_MIN_FREE_GB overrides <GB>; 0 skips the check.
 require_free_gb() {
     local dir="$1" need="${WMB_MIN_FREE_GB:-$2}" what="$3" free
     [[ $need -gt 0 ]] || return 0
     while [[ ! -d $dir ]]; do dir="$(dirname "$dir")"; done
-    free="$(df -k "$dir" | awk 'NR == 2 { print int($4 / 1048576) }')"
+    free="$(free_gb "$dir")"
     [[ $free -ge $need ]] ||
         die "only $free GB free on the volume holding $dir; $what needs $need GB (WMB_MIN_FREE_GB overrides)"
     log "$free GB free on the volume holding $dir ($what needs $need)"
