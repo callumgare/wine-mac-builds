@@ -4,3 +4,6 @@
 /vm-share/
 __pycache__/
 .local
+/site/
+/.wrangler/
+/tests/site/releases.json
