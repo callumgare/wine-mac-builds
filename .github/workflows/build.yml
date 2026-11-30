@@ -99,9 +99,9 @@ jobs:
       WMB_HOST_CCACHE: "1"
       # Host builds are signed with this identity from the runner user's
       # login keychain, and notarized with the notarytool keychain profile
-      # wmb-notary (build/sign.sh, build/notarize.sh). VM builds ignore it.
+      # notary (build/sign.sh, build/notarize.sh). VM builds ignore it.
       WMB_SIGN_IDENTITY: "Developer ID Application: Callum Gare (8VJ5DZRB7T)"
-      WMB_NOTARY_PROFILE: wmb-notary
+      WMB_NOTARY_PROFILE: notary
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

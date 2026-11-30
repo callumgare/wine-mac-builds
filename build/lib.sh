@@ -50,13 +50,13 @@ sign_identity() {
 sign_team() { sed -nE 's/.*\(([A-Z0-9]{10})\)$/\1/p' <<<"$(sign_identity)"; }
 
 # notary_auth: notarytool's arguments for the credentials, a profile
-# (WMB_NOTARY_PROFILE, default wmb-notary) saved with `notarytool
+# (WMB_NOTARY_PROFILE, default notary, shared with other projects) saved with `notarytool
 # store-credentials <profile> ... --keychain <login keychain>`. Without
 # --keychain, notarytool keeps it in the data-protection keychain, which
 # macOS closes while the screen is locked ("No Keychain password item
 # found"); the login keychain stays open.
 notary_auth() {
-    printf '%s\n' --keychain-profile "${WMB_NOTARY_PROFILE:-wmb-notary}" \
+    printf '%s\n' --keychain-profile "${WMB_NOTARY_PROFILE:-notary}" \
         --keychain "${WMB_NOTARY_KEYCHAIN:-$HOME/Library/Keychains/login.keychain-db}"
 }
 
