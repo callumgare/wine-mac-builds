@@ -87,9 +87,10 @@ website and the JSON list builds.
 **Release files.** The files in a release: the build archive (`.tar.xz`),
 debug symbols (`-debug.tar.xz`), tests (`-tests.tar.xz`), corresponding
 source (`-sources.tar.xz`), the SBOM (`.spdx.json`), BUILD-INFO
-(`.build-info.json`), test results (`.tests.json`) and checksums
-(`.SHA256SUMS`, which covers every file but the test results: those are
-written after it).
+(`.build-info.json`), test results (`.tests.json`), the notarization
+record (`.notary.json`) and checksums (`.SHA256SUMS`, which covers every
+file but the test results and the notarization record: those are written
+after it).
 
 **BUILD-INFO.json.** The record of what went into a build: source, patches
 with their headers, toolchain, environment, configure options and
@@ -129,3 +130,14 @@ identified by a date-based ID (`20261115`) and defined in
 `toolchains/<id>.sh`.
 
 **Recipe.** This repository at the commit a build was made from.
+
+**Signed, notarized.** A release's programs and libraries (every Mach-O
+file in the build archive) are signed with the project's Developer ID and
+checked by Apple's notary service, which macOS asks before it first runs
+them. Builds that are never released (quick builds, VM builds) are signed
+ad hoc: a signature with no identity behind it. The other archives hold no
+code macOS runs and aren't signed.
+
+**Same code.** Two builds whose files are identical apart from their code
+signatures, as `tools/same-code` checks. Rebuilding a release gives the
+same code, not the same bytes: each signature carries a timestamp.

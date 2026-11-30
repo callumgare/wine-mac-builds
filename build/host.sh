@@ -56,7 +56,21 @@ if [[ $mode == build ]]; then require_free_gb "$H" 10 "a host build"
 else require_free_gb "$H" 10 "a host quick build"; fi
 
 mkdir -p "$repo" "$H/cache" "$work" "$H/out"
-trap 'rm -rf "$repo"' EXIT
+# On the way out, cancelled (CI sends SIGTERM) or not: stop the build's job
+# first (gui_job's own exit boots it out of launchd, which waits for it to
+# end), then remove the repo copy it ran from.
+gui_pid=""
+stop_job() {
+    if [[ -n $gui_pid ]] && kill -0 "$gui_pid" 2>/dev/null; then
+        kill -TERM "$gui_pid" 2>/dev/null || true
+        wait "$gui_pid" 2>/dev/null || true
+    fi
+    rm -rf "$repo" "$repo.job"
+}
+trap stop_job EXIT
+trap 'exit 143' TERM
+trap 'exit 130' INT
+trap 'exit 129' HUP
 rsync -a --delete --exclude /.local --exclude /vm-share --exclude /work \
     --exclude /out --exclude /.cache --exclude /up "$REPO/" "$repo/"
 rm -f "$H/out/$BUILD_ID".* "$H/out/$BUILD_ID"-*
@@ -88,7 +102,12 @@ rc=0
         printf 'export WMB_CCACHE_DIR=%q WMB_CCACHE_MAXSIZE=%q\n' "$H/ccache" "${WMB_CCACHE_MAXSIZE:-10G}"
     fi
     printf 'cd %q && exec ./wmb %q %q %q\n' "$repo" "$mode" "$1" "$2"
-} | gui_job "$H" "host$mode" $((6 * 3600)) || rc=$?
+} > "$repo.job"
+# A child of its own, not a pipeline: stop_job can then stop it.
+gui_job "$H" "host$mode" $((6 * 3600)) < "$repo.job" &
+gui_pid=$!
+wait "$gui_pid" || rc=$?
+gui_pid=""
 [[ $rc != 124 ]] || die "host: wmb $mode didn't finish within 6 hours"
 [[ $rc == 0 ]] || die "host: wmb $mode failed (exit $rc)"
 

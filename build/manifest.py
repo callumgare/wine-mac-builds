@@ -266,6 +266,10 @@ info = {
     "platform": "macos-x86_64",
     "minimum_macos": env["DEPLOYMENT_TARGET"],
     "source_date_epoch": int(env["WINE_RELEASE_EPOCH"]),
+    # Who signed the Mach-O files (build/sign.sh): a Developer ID team, or
+    # None for ad hoc. Whether Apple notarized them is in the release's
+    # <build ID>.notary.json: notarizing ends after this file is archived.
+    "signature": {"team": env.get("WMB_SIGN_TEAM") or None},
     "recipe": {"repository": env.get("WMB_REPO_URL"), "commit": commit, "uncommitted_changes": dirty},
     "environment": {
         "lane": env.get("WMB_LANE", "local"),
@@ -299,6 +303,18 @@ OUT.mkdir(parents=True, exist_ok=True)
 
 # --- README.md -------------------------------------------------------------------
 repo = env.get("WMB_REPO_URL") or "(repository not set)"
+if env.get("WMB_SIGN_TEAM"):
+    running = f"""    ./{BUILD_ID}/bin/wine winecfg
+
+Its programs and libraries are signed with a Developer ID (team
+{env['WMB_SIGN_TEAM']}) and notarized by Apple, so macOS runs them even when a
+browser downloaded the archive. It checks each one with Apple, over the
+network, the first time it's used."""
+else:
+    running = f"""    xattr -dr com.apple.quarantine {BUILD_ID}   # if it was downloaded by a browser
+    ./{BUILD_ID}/bin/wine winecfg
+
+This build is signed ad hoc, not notarized: a test build."""
 (T / "README.md").write_text(f"""# {BUILD_ID}
 
 Wine {env['WINE_VERSION']} for macOS (x86_64, runs under Rosetta 2 on Apple
@@ -314,8 +330,7 @@ licence of each component.
 
 ## Running it
 
-    xattr -dr com.apple.quarantine {BUILD_ID}   # if it was downloaded by a browser
-    ./{BUILD_ID}/bin/wine winecfg
+{running}
 
 This is not an official WineHQ build. Report problems with this build to
 {repo}/issues, not to WineHQ, unless they also happen with WineHQ's own

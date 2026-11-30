@@ -30,9 +30,9 @@ projects.
 - `wmb` is the one entry point, locally and in CI: `./wmb build <flavour>
   <version>`, `./wmb vm build …` (the same in a fresh Tart VM),
   `./wmb host build …` (the same on the Mac in the user's GUI session, which
-  is how CI makes releases; byte-identical to a VM build apart from
-  `BUILD-INFO.json`), `./wmb vm quick …` (a test build; see below),
-  `./wmb regress --tree <dir>`.
+  is how CI makes releases, signed and notarized; identical to a VM build
+  apart from `BUILD-INFO.json` and the code signatures), `./wmb vm quick …`
+  (a test build; see below), `./wmb regress --tree <dir>`.
 - `flavours/` defines each flavour: its base, its patch sets
   (`PATCH_SETS`) and the Wine versions it's built for (`VERSIONS`).
   `inputs/<base>/<version>.sh` pins a version's sources. `tools/pin
@@ -51,6 +51,35 @@ projects.
   [tests/regress/README.md](tests/regress/README.md).
 - `build/`: the build steps (compile, package, smoke, regress, manifest,
   check, archive) and the VM runner.
+
+## Signing and notarization
+
+- `build/sign.sh` signs every Mach-O file as the last step of packaging.
+  With `WMB_SIGN_IDENTITY` (CI's host builds) it's that Developer ID, with
+  the hardened runtime and a secure timestamp; the four programs get
+  `build/entitlements.plist`. Otherwise it's ad hoc: always for quick
+  builds and in VMs. GStreamer.framework is signed inside out (its files,
+  then the framework), never with `--deep`, which leaves the code in its
+  `lib/` and `libexec/` unsigned.
+- `build/notarize.sh` sends the Mach-O files to Apple while the archives
+  are written and the tests run, and writes `<build ID>.notary.json`.
+  build.yml releases nothing without `"status": "Accepted"` there. When
+  Apple's service fails or times out, `./wmb notarize <build .tar.xz>`
+  (in the GUI session) tries again without a rebuild.
+- Both need the login keychain, which is unlocked only in the user's GUI
+  session: run them in a `gui_job` (lib.sh), as host builds do. From SSH
+  codesign and notarytool fail ("User interaction is not allowed",
+  keychainLocked). `check_signing` (lib.sh) tries both before the compile.
+- Builds are compared with `tools/same-code A B`, which leaves the code
+  signatures out. A signed tree and an ad hoc one of the same build match
+  (wine and macfixes 11.22, 2026-11-30). Byte comparisons of the main
+  archive no longer work: each signature carries a timestamp.
+- Gatekeeper's view of a file: `spctl -a -t install -vv <file>` ("source=
+  Notarized Developer ID"). `-t exec` rejects any loose program, notarized
+  or not. A shell whose terminal is listed under Developer Tools (System
+  Settings, Privacy & Security) is exempt from Gatekeeper, so run the
+  check that matters, a downloaded and quarantined archive, as a user
+  without that.
 
 ## Fixing a bug
 
@@ -220,10 +249,12 @@ projects.
   A pending prompt doesn't always stop `afplay`, but it always stops the
   Wine process that raised it: the smoke test's audio probe then prints
   nothing at all (only dyld lines) until its 120 s timeout. Wine's audio
-  setup raises the prompt in every new prefix. `bin/wine` is ad-hoc signed
-  (by the linker), and macOS keys the answer by the binary's path and its
+  setup raises the prompt in every new prefix. In an ad hoc signed build
+  (quick, VM), macOS keys the answer by the binary's path and its
   cdhash (the `csreq` of its row in the user's TCC.db): every build whose
-  `bin/wine` differs asks again, even from the same folder. So `gui_job`
+  `bin/wine` differs asks again, even from the same folder. (A Developer
+  ID build's answer is keyed by its identifier and team, which stay the
+  same from build to build.) So `gui_job`
   (lib.sh) starts each GUI-session job under `build/gui-helper.c`, built
   once into `~/Library/Caches/wmb-gui-helper` and kept: it spawns the job,
   so it stays the job's responsible process, and macOS asks about
@@ -237,6 +268,12 @@ projects.
   it from a script needs Accessibility permission (osascript gets "not
   allowed assistive access"). See `.local/AGENTS.md` for a way that needs
   none.
+- Release builds have the hardened runtime and no `get-task-allow`, which
+  by Apple's rules keeps debuggers (`lldb`) from attaching. `vmmap` and
+  `sample` still read them (shown on meeka, 2026-11-30, signed 11.22
+  wineserver). To debug, use a quick or VM build (ad hoc, no hardened
+  runtime), or re-sign a copy of the release ad hoc:
+  `WMB_SIGN_IDENTITY= build/sign.sh <copy>`.
 - `lldb` attaches to Rosetta-translated Wine processes and shows x86
   registers. `sample` shows only native frames.
 - "Exception c0000005 in system thread at <addr>" is a crash in a macOS

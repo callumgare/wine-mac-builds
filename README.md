@@ -39,20 +39,24 @@ The same commands run on a developer's Mac and in CI:
 `./wmb vm …` runs the command inside a clean macOS VM ([Tart](https://tart.run))
 from the image pinned in `toolchains/<id>.sh`. `./wmb host build …` runs the
 same build on the Mac itself, in the logged-in user's GUI session, with the
-toolchain installed in `/opt/wmb`; its output is byte-identical to the VM's
-apart from `BUILD-INFO.json`, and it's how CI makes releases (the VM lane is
-still available). `./wmb build …` runs in the current shell, which is
-quicker for development.
+toolchain installed in `/opt/wmb`. It's how CI makes releases: it signs
+the build with the project's Developer ID and has Apple notarize it
+(`build/sign.sh`, `build/notarize.sh`). A VM build is signed ad hoc and
+isn't released. The two are identical apart from `BUILD-INFO.json` and the
+code signatures, which `tools/same-code` leaves out when it compares
+builds. `./wmb build …` runs in the current shell, which is quicker for
+development.
 
 | Path | What it is |
 |---|---|
 | `wmb` | the entry point |
-| `build/` | the build steps: `toolchain`, `compile`, `package`, `manifest`, `archive`, `vm` |
+| `build/` | the build steps: `toolchain`, `compile`, `package`, `sign`, `manifest`, `archive`, `notarize`, `vm` |
 | `toolchains/<id>.sh` | a pinned toolchain: Tart image, MacPorts and ports-tree commits, prebuilt tools |
 | `flavours/<name>.sh` | each flavour: configure options, patch sets and Wine versions |
 | `inputs/<base>/<version>.sh` | pinned sources for one version (written by `tools/pin`) |
 | `patches/` | patches in patch sets, each with a header saying where it came from and why |
 | `tools/compare` | fingerprints two builds and reports the differences |
+| `tools/same-code` | checks that two builds are identical apart from code signatures |
 | `keys/` | WineHQ's release signing key |
 
 ## Licence

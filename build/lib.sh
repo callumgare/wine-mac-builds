@@ -34,6 +34,40 @@ clean_path() {
 
 sha256_of() { shasum -a 256 "$1" | cut -d' ' -f1; }
 
+# The identity a build's Mach-O files are signed with (build/sign.sh):
+# WMB_SIGN_IDENTITY, a Developer ID Application identity in the keychain
+# ("Developer ID Application: Name (TEAMID)"), or - for ad hoc. Quick builds
+# and builds in a VM are always ad hoc: they're never released, and a VM has
+# no keychain with the identity.
+sign_identity() {
+    if [[ -n ${WMB_SIGN_IDENTITY:-} && -z ${WMB_QUICK:-} && ${WMB_LANE:-} != tart ]]; then
+        echo "$WMB_SIGN_IDENTITY"
+    else
+        echo -
+    fi
+}
+# The identity's team ID, or nothing for ad hoc.
+sign_team() { sed -nE 's/.*\(([A-Z0-9]{10})\)$/\1/p' <<<"$(sign_identity)"; }
+
+# check_signing: with a Developer ID, fail now rather than after the
+# compile when the identity, the timestamp server or the notary credentials
+# (WMB_NOTARY_PROFILE, a notarytool keychain profile) can't be used: from
+# SSH, for one, the login keychain is locked.
+check_signing() {
+    local id t
+    id="$(sign_identity)"
+    [[ $id != - ]] || return 0
+    [[ -n "$(sign_team)" ]] || die "WMB_SIGN_IDENTITY ($id) names no team ID"
+    t="$(mktemp -d)"
+    cp /usr/bin/true "$t/probe"
+    codesign --force --sign "$id" --options runtime --timestamp "$t/probe" > "$t/out" 2>&1 ||
+        { cat "$t/out" >&2; rm -rf "$t"; die "can't sign with $id (is the login keychain unlocked? from SSH it isn't)"; }
+    rm -rf "$t"
+    xcrun notarytool history --keychain-profile "${WMB_NOTARY_PROFILE:-wmb-notary}" > /dev/null 2>&1 ||
+        die "notarytool can't use keychain profile ${WMB_NOTARY_PROFILE:-wmb-notary}"
+    log "signing as $id; notary profile ${WMB_NOTARY_PROFILE:-wmb-notary} works"
+}
+
 # free_gb <dir>: the space available on the volume holding <dir>, in GB
 # (10^9 bytes), as Finder shows it: the volume's capacity for "important
 # usage", which counts purgeable space (update snapshots, caches) that macOS

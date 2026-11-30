@@ -93,15 +93,21 @@ fi
 ver_num() { awk -F. '{ printf "%d%02d\n", $1, $2 }' <<<"$1"; }
 target="$(ver_num "$DEPLOYMENT_TARGET")"
 : > "$WMB_WORK_DIR/macho-check.txt"
+team="$(sign_team)"   # empty for an ad hoc build
+[[ "$(sign_identity)" == - || -n $team ]] || fail "WMB_SIGN_IDENTITY ($WMB_SIGN_IDENTITY) names no team"
 while read -r f; do
     rel="${f#"$T/"}"
     lipo -archs "$f" 2>/dev/null | grep -qw x86_64 || echo "$rel: no x86_64 code" >> "$WMB_WORK_DIR/macho-check.txt"
-    # GStreamer's own framework ships unsigned (fine for x86_64 code, which
-    # Rosetta runs unsigned); everything else carries the linker's ad-hoc
-    # signature, which install_name_tool edits must leave valid.
+    # Every file is signed (sign.sh), GStreamer's included. With a Developer
+    # ID, notarization also needs the team's certificate, the hardened
+    # runtime and a secure timestamp on each.
     if ! why="$(codesign --verify --strict "$f" 2>&1)"; then
-        [[ "$rel" == lib/GStreamer.framework/* && "$why" == *"not signed at all"* ]] ||
-            echo "$rel: code signature doesn't verify: ${why##*: }" >> "$WMB_WORK_DIR/macho-check.txt"
+        echo "$rel: code signature doesn't verify: ${why##*: }" >> "$WMB_WORK_DIR/macho-check.txt"
+    elif [[ -n $team ]]; then
+        sig="$(codesign -dvv "$f" 2>&1)"
+        grep -qx "TeamIdentifier=$team" <<<"$sig" || echo "$rel: not signed by team $team" >> "$WMB_WORK_DIR/macho-check.txt"
+        grep -q 'flags=0x[0-9a-f]*(.*runtime' <<<"$sig" || echo "$rel: no hardened runtime" >> "$WMB_WORK_DIR/macho-check.txt"
+        grep -q '^Timestamp=' <<<"$sig" || echo "$rel: no secure timestamp" >> "$WMB_WORK_DIR/macho-check.txt"
     fi
     # The x86_64 slice's minimum macOS (LC_BUILD_VERSION minos, or the older
     # LC_VERSION_MIN_MACOSX version).

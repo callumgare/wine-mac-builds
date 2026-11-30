@@ -20,6 +20,9 @@ FLAVOUR="$1"; VERSION="$2"
 load_build_inputs "$FLAVOUR" "$VERSION"
 load_toolchain "$TOOLCHAIN"
 [[ -f "$TC/.complete" ]] || die "toolchain $TOOLCHAIN isn't installed at $TC; run: ./wmb toolchain $TOOLCHAIN"
+# A Developer ID build signs and notarizes after the compile: check now that
+# it can.
+check_signing
 
 W="$WMB_WORK_DIR/$BUILD_ID"
 SRC="$BUILD_SRC"      # without the build number; see load_build_inputs
