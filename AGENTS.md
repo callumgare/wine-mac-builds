@@ -70,6 +70,13 @@ projects.
   session: run them in a `gui_job` (lib.sh), as host builds do. From SSH
   codesign and notarytool fail ("User interaction is not allowed",
   keychainLocked). `check_signing` (lib.sh) tries both before the compile.
+  The notary profile must be saved into the login keychain
+  (`xcrun notarytool store-credentials wmb-notary --key <AuthKey.p8>
+  --key-id <id> --issuer <issuer> --keychain
+  ~/Library/Keychains/login.keychain-db`). Saved without `--keychain` it
+  goes to the data-protection keychain, which macOS closes while the
+  screen is locked: notarytool then says "No Keychain password item found
+  for profile" (meeka, 2026-11-30), though codesign still works.
 - Builds are compared with `tools/same-code A B`, which leaves the code
   signatures out. A signed tree and an ad hoc one of the same build match
   (wine and macfixes 11.22, 2026-11-30). Byte comparisons of the main

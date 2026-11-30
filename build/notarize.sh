@@ -17,12 +17,14 @@
 # Writes <build ID>.notary.json beside the archive (WMB_OUT_DIR, or the
 # tarball's folder): the submission ID, Apple's status and its log, which
 # lists any file it objected to. Fails unless the status is Accepted.
-# The credentials are a notarytool keychain profile, WMB_NOTARY_PROFILE
-# (default wmb-notary), so like signing this needs the user's GUI session.
+# The credentials are a notarytool keychain profile in the login keychain
+# (notary_auth in lib.sh), so like signing this needs the user's GUI
+# session.
 
 source "$(dirname "$0")/lib.sh"
 
-PROFILE="${WMB_NOTARY_PROFILE:-wmb-notary}"
+auth=()
+while IFS= read -r a; do auth+=("$a"); done < <(notary_auth)
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 if [[ $# -eq 1 && $1 == *.tar.xz && -f $1 ]]; then
@@ -72,7 +74,7 @@ log "$n files and GStreamer.framework, $(( $(stat -f %z "$tmp/$BUILD_ID.zip") / 
 # (Apple usually answers within minutes.) An upload that fails outright is
 # retried.
 for try in 1 2 3; do
-    if xcrun notarytool submit "$tmp/$BUILD_ID.zip" --keychain-profile "$PROFILE" \
+    if xcrun notarytool submit "$tmp/$BUILD_ID.zip" "${auth[@]}" \
             --wait --timeout "${WMB_NOTARY_TIMEOUT:-90m}" --output-format json > "$tmp/submit.json" 2> "$tmp/submit.err"; then
         break
     fi
@@ -83,7 +85,7 @@ for try in 1 2 3; do
     sleep $((try * 30))
 done
 id="$(/usr/bin/python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["id"])' "$tmp/submit.json")"
-xcrun notarytool log "$id" --keychain-profile "$PROFILE" "$tmp/log.json" > /dev/null 2>&1 || echo '{}' > "$tmp/log.json"
+xcrun notarytool log "$id" "${auth[@]}" "$tmp/log.json" > /dev/null 2>&1 || echo '{}' > "$tmp/log.json"
 /usr/bin/python3 -I - "$tmp/submit.json" "$tmp/log.json" "$json" "$BUILD_ID" <<'PY'
 import json, sys
 submit, log, out, build = sys.argv[1:]

@@ -49,10 +49,20 @@ sign_identity() {
 # The identity's team ID, or nothing for ad hoc.
 sign_team() { sed -nE 's/.*\(([A-Z0-9]{10})\)$/\1/p' <<<"$(sign_identity)"; }
 
+# notary_auth: notarytool's arguments for the credentials, a profile
+# (WMB_NOTARY_PROFILE, default wmb-notary) saved with `notarytool
+# store-credentials <profile> ... --keychain <login keychain>`. Without
+# --keychain, notarytool keeps it in the data-protection keychain, which
+# macOS closes while the screen is locked ("No Keychain password item
+# found"); the login keychain stays open.
+notary_auth() {
+    printf '%s\n' --keychain-profile "${WMB_NOTARY_PROFILE:-wmb-notary}" \
+        --keychain "${WMB_NOTARY_KEYCHAIN:-$HOME/Library/Keychains/login.keychain-db}"
+}
+
 # check_signing: with a Developer ID, fail now rather than after the
 # compile when the identity, the timestamp server or the notary credentials
-# (WMB_NOTARY_PROFILE, a notarytool keychain profile) can't be used: from
-# SSH, for one, the login keychain is locked.
+# can't be used: from SSH, for one, the login keychain is locked.
 check_signing() {
     local id t
     id="$(sign_identity)"
@@ -63,9 +73,12 @@ check_signing() {
     codesign --force --sign "$id" --options runtime --timestamp "$t/probe" > "$t/out" 2>&1 ||
         { cat "$t/out" >&2; rm -rf "$t"; die "can't sign with $id (is the login keychain unlocked? from SSH it isn't)"; }
     rm -rf "$t"
-    xcrun notarytool history --keychain-profile "${WMB_NOTARY_PROFILE:-wmb-notary}" > /dev/null 2>&1 ||
-        die "notarytool can't use keychain profile ${WMB_NOTARY_PROFILE:-wmb-notary}"
-    log "signing as $id; notary profile ${WMB_NOTARY_PROFILE:-wmb-notary} works"
+    local auth=()
+    while IFS= read -r a; do auth+=("$a"); done < <(notary_auth)
+    xcrun notarytool history "${auth[@]}" > /dev/null 2> "$HOME/.wmb-notary-check.err" ||
+        { head -3 "$HOME/.wmb-notary-check.err" >&2; die "notarytool can't use its credentials (${auth[*]})"; }
+    rm -f "$HOME/.wmb-notary-check.err"
+    log "signing as $id; notarytool's credentials work (${auth[*]})"
 }
 
 # free_gb <dir>: the space available on the volume holding <dir>, in GB
