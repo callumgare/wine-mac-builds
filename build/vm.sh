@@ -66,6 +66,13 @@ esac
 load_toolchain "$tc_id"
 
 command -v tart >/dev/null || die "tart isn't installed (brew install openai/tools/tart)"
+# A process launchd started (a runner run as a LaunchAgent) can't read a
+# removable volume without Full Disk Access: say so rather than fail later.
+for d in "${TART_HOME:-$HOME/.tart}" "${WMB_VM_SHARE:-}"; do
+    [[ -n $d && -d $d ]] || continue
+    ls "$d" >/dev/null 2>&1 ||
+        die "vm: can't read $d (macOS blocks removable volumes for processes launchd started, unless they have Full Disk Access)"
+done
 # A build VM's disk grows by the whole build, and the ccache disk image
 # (WMB_VM_CCACHE_GB) by up to its size; the kept quick VM grows by about
 # 8 GB per new version.
