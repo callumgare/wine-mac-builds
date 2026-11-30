@@ -166,6 +166,22 @@ for src in "$WMB_ROOT"/tests/regress/*.c "$WMB_ROOT"/tests/regress/*.sh; do
         log "regress: $name: skipped (takes over the screen; WMB_REGRESS_NO_SCREEN is set)"
         skipped+=("$name"); continue
     fi
+    # Whether this process may take screenshots at all, asked once: a job
+    # whose responsible process lacks the Screen Recording permission (CI's
+    # GUI-session jobs run under gui-helper) gets nothing from screencapture.
+    if [[ ${#screenshot[@]} -gt 0 && -z ${screen_ok:-} ]]; then
+        if screencapture -x "$LOG/screen-probe.png" 2> "$LOG/screen-probe.log" && [[ -s $LOG/screen-probe.png ]]; then
+            screen_ok=yes
+        else
+            screen_ok=no
+            warn "regress: screencapture doesn't work here (no Screen Recording permission?): $(head -c 200 "$LOG/screen-probe.log")"
+        fi
+        rm -f "$LOG/screen-probe.png"
+    fi
+    if [[ ${#screenshot[@]} -gt 0 && $screen_ok == no ]]; then
+        log "regress: $name: skipped (takes a screenshot, and screencapture doesn't work here)"
+        skipped+=("$name"); continue
+    fi
 
     for arch in "${archs[@]}"; do
         id="$name" base="$name"
