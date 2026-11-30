@@ -88,6 +88,25 @@ def set_counts(e):
     return [(s["name"], counts[s["name"]]) for s in e["_sets"] if counts[s["name"]]]
 
 
+def signature(b):
+    """'Developer ID (team …), notarized' from BUILD-INFO and the .notary.json
+    file; None for builds from before BUILD-INFO recorded it."""
+    sigs = [(p, x) for p, x in sorted(b["platforms"].items()) if x.get("signature") is not None]
+    if not sigs:
+        return None
+    def one(x):
+        team = x["signature"].get("team")
+        if not team:
+            return "ad hoc"
+        out = [f"Developer ID (team ", el("code", team), ")"]
+        if "notarization" in x["assets"]:
+            out += [", ", el("a", "notarized", href=x["assets"]["notarization"]["urls"][0])]
+        return el("span", *out)
+    if len(sigs) == 1 or len(b["platforms"]) == 1:
+        return one(sigs[0][1])
+    return join((el("span", one(x), f" ({p})") for p, x in sigs), "; ")
+
+
 def facts(d, b):
     e = b["primary"]
     rec = e["recipe"]
@@ -98,6 +117,9 @@ def facts(d, b):
         items.append(("Minimum macOS", join((f"{x['minimum_macos']} ({p})" for p, x in sorted(b["platforms"].items())), ", ")))
     elif mins:
         items.append(("Minimum macOS", mins[0]))
+    sig = signature(b)
+    if sig:
+        items.append(("Code signature", sig))
     if e["wine_version_string"]:
         items.append((el("code", "wine --version"), el("code", e["wine_version_string"])))
     counts = set_counts(e)

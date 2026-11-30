@@ -62,6 +62,24 @@
  "builds[].assets.debug.urls[]": [
   "string"
  ],
+ "builds[].assets.notarization": [
+  "object"
+ ],
+ "builds[].assets.notarization.name": [
+  "string"
+ ],
+ "builds[].assets.notarization.sha256": [
+  "string"
+ ],
+ "builds[].assets.notarization.size": [
+  "number"
+ ],
+ "builds[].assets.notarization.urls": [
+  "array"
+ ],
+ "builds[].assets.notarization.urls[]": [
+  "string"
+ ],
  "builds[].assets.sbom": [
   "object"
  ],
@@ -417,6 +435,14 @@
   "string"
  ],
  "builds[].release_url": [
+  "string"
+ ],
+ "builds[].signature": [
+  "null",
+  "object"
+ ],
+ "builds[].signature.team": [
+  "null",
   "string"
  ],
  "builds[].superseded_by": [

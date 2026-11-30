@@ -22,6 +22,8 @@ shape ("What BUILD-INFO records" in the patch-sets plan). It covers:
     patch fields), one draft (macfixes 11.22 build2), one build with a
     .tests.json file, and one with no CI run in its release notes
   - a header with markup characters in it, to check escaping (11.0-rc2)
+  - Developer ID signed builds with a .notary.json file, one signed ad hoc
+    (wine 10.20), and the pre-patch-set one with no signature field
 
 Its metadata files (tests/site/metadata/) are committed.
 """
@@ -128,9 +130,13 @@ def release(flavour, version, number, platform, published, *, experimental=False
         info["features"] = sample_features(flavour, version)
         info["components"][0]["patches"] = sample_patches(flavour, version) + (
             [ODD_PATCH] if version == "11.0-rc2" else [])
+        # Signed and notarized, except an ad hoc one (wine 10.20); the
+        # build from before patch sets has no signature field at all.
+        info["signature"] = {"team": None if version == "10.20" else "8VJ5DZRB7T"}
     assets, sums = [], []
     rid = int(sha(tag)[:6], 16)
-    for i, suffix in enumerate(FILES + [".SHA256SUMS"] + ([".tests.json"] if tests else [])):
+    notary = [".notary.json"] if (info.get("signature") or {}).get("team") else []
+    for i, suffix in enumerate(FILES + [".SHA256SUMS"] + ([".tests.json"] if tests else []) + notary):
         fname = tag + suffix
         assets.append({"id": rid * 10 + i, "name": fname, "size": SIZES.get(suffix, 716),
                        "browser_download_url": f"{REPO}/releases/download/{tag}/{fname}",

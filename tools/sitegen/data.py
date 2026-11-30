@@ -28,10 +28,11 @@ TAG_RE = re.compile(r"^(?P<name>wine-(?:(?P<flavour>[a-z][a-z0-9]*)-)?(?P<versio
 # Release files, by what follows the build ID in the file name.
 KINDS = {".tar.xz": "build", "-debug.tar.xz": "debug", "-tests.tar.xz": "tests",
          "-sources.tar.xz": "sources", ".build-info.json": "build_info",
-         ".spdx.json": "sbom", ".SHA256SUMS": "sha256sums", ".tests.json": "test_results"}
+         ".spdx.json": "sbom", ".SHA256SUMS": "sha256sums", ".tests.json": "test_results",
+         ".notary.json": "notarization"}
 SUFFIX = {v: k for k, v in KINDS.items()}
 # Written after SHA256SUMS (or SHA256SUMS itself), so not listed in it.
-UNSUMMED = {"sha256sums", "test_results"}
+UNSUMMED = {"sha256sums", "test_results", "notarization"}
 # Buildless download redirects: /builds/<buildless>/<platform><suffix>.
 REDIRECT_KINDS = ("build", "debug", "tests", "sources")
 RUN_RE = re.compile(r"\bby run (https://github\.com/\S+?/actions/runs/\d+)")
@@ -194,6 +195,9 @@ def _entry(rel, metadata_dir, site_url):
         "experimental": experimental,
         "platform": m["platform"],
         "minimum_macos": info.get("minimum_macos"),
+        # {"team": <Apple team ID>, or None when signed ad hoc}; None from
+        # builds before BUILD-INFO recorded it.
+        "signature": info.get("signature"),
         "published": rel.get("published_at"),
         "draft": rel["draft"],
         "release_url": rel["html_url"],

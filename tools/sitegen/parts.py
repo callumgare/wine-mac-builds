@@ -49,7 +49,8 @@ ORIGINS = {"winehq": "WineHQ", "winehq-bugzilla": "WineHQ Bugzilla", "wine-stagi
            "wine-mac-builds": "This project", "other": "Other project"}
 FILE_KINDS = {"build": "Wine itself, ready to run", "debug": "Debug symbols", "tests": "winetest",
               "sources": "Corresponding source", "build_info": "BUILD-INFO", "sbom": "Software Bill of Materials (SBOM)",
-              "sha256sums": "Checksums", "test_results": "Test results"}
+              "sha256sums": "Checksums", "test_results": "Test results",
+              "notarization": "Apple's notarization result"}
 FILE_ORDER = list(FILE_KINDS)
 
 

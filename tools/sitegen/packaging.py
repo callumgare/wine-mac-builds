@@ -38,6 +38,8 @@ FILES = [
     (".spdx.json", ["Software Bill of Materials (SBOM), in SPDX format"], "sbom"),
     (".SHA256SUMS", ["Checksums of the files above, in the format ", el("code", "shasum -a 256 -c"), " reads"], "sha256sums"),
     (".tests.json", ["What the build's tests showed. Written after the tests run, so not in SHA256SUMS"], "test_results"),
+    (".notary.json", ["Apple's notary service's answer for the build's programs and libraries, with its log. "
+                       "Written after SHA256SUMS, so not in it"], "notarization"),
 ]
 
 TREE = [
@@ -119,8 +121,10 @@ def render(site, d):
         ("GStreamer", [f"{ver('GStreamer.framework', 'GStreamer')}, for media playback."]),
         ("Libraries", [f"About 20 libraries built from source with MacPorts for macOS {minimum}: FreeType, "
                        "GnuTLS, SDL2, libpng, zstd and others. Only libraries Wine actually loads."]),
-        ("Platform", [f"macOS x86_64, minimum {minimum}. Runs on Apple silicon under Rosetta 2. Ad hoc signed; "
-                      "not notarised."]),
+        ("Platform", [f"macOS x86_64, minimum {minimum}. Runs on Apple silicon under Rosetta 2. Its programs and "
+                      "libraries are signed with the project's Developer ID and notarized by Apple. Nothing is stapled (a "
+                      "tarball can't carry a ticket), so macOS checks with Apple online the first time it runs "
+                      "each file."]),
     ]
     files_rows = [el("tr", el("td", el("code", sfx)), el("td", *desc)) for sfx, desc, _ in FILES]
     body = [
