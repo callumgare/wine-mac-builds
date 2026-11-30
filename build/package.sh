@@ -127,6 +127,10 @@ G="$T/lib/GStreamer.framework"
 find "$G" \( -name '*.a' -o -name '*.la' -o -name '*.pc' \) -type f -delete
 find "$G" -type d \( -name include -o -name pkgconfig \) -prune -exec rm -rf {} +
 find "$G" -name Headers -type l -delete
+# Nor GStreamer's command-line tools (gst-launch-1.0, pkg-config, xmllint
+# ...), which Wine never runs: 25 more programs to sign and notarize.
+# gst-plugin-scanner, in libexec/, stays: GStreamer runs it.
+rm -rf "$G"/Versions/*/bin "$G"/Versions/*/Commands "$G/Commands"
 find "$G" -type l ! -exec test -e {} \; -print | sed 's/^/GStreamer.framework: dangling link left: /'
 group_end
 
@@ -269,12 +273,8 @@ tar -xJf "$(fetch "$MONO_URL" "$MONO_SHA256")" -C "$T/share/wine/mono"
 group_end
 
 # --- Sign ----------------------------------------------------------------------
-group_start "Ad hoc signing"
-find "$T/bin" "$T/lib" -path "$T/lib/GStreamer.framework" -prune -o -type f -print | while read -r f; do
-    is_macho "$f" && codesign --force --sign - "$f" 2>&1 | grep -v 'replacing existing signature' || true
-done
-codesign --force --deep --sign - "$T/lib/GStreamer.framework"
-group_end
+# Developer ID with WMB_SIGN_IDENTITY set (CI's release builds), else ad hoc.
+"$WMB_ROOT/build/sign.sh" "$T"
 
 # --- Checks --------------------------------------------------------------------
 # Nothing may point into the toolchain or the build machine.

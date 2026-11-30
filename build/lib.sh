@@ -34,6 +34,87 @@ clean_path() {
 
 sha256_of() { shasum -a 256 "$1" | cut -d' ' -f1; }
 
+# The identity a build's Mach-O files are signed with (build/sign.sh):
+# WMB_SIGN_IDENTITY, a Developer ID Application identity in the keychain
+# ("Developer ID Application: Name (TEAMID)"), or - for ad hoc. Quick builds
+# and builds in a VM are always ad hoc: they're never released, and a VM has
+# no keychain with the identity.
+sign_identity() {
+    if [[ -n ${WMB_SIGN_IDENTITY:-} && -z ${WMB_QUICK:-} && ${WMB_LANE:-} != tart ]]; then
+        echo "$WMB_SIGN_IDENTITY"
+    else
+        echo -
+    fi
+}
+# The identity's team ID, or nothing for ad hoc.
+sign_team() { sed -nE 's/.*\(([A-Z0-9]{10})\)$/\1/p' <<<"$(sign_identity)"; }
+
+# notary_auth: notarytool's arguments for the credentials, a profile
+# (WMB_NOTARY_PROFILE, default notary, shared with other projects) saved with `notarytool
+# store-credentials <profile> ... --keychain <login keychain>`. Without
+# --keychain, notarytool keeps it in the data-protection keychain, which
+# macOS closes while the screen is locked ("No Keychain password item
+# found"); the login keychain stays open.
+notary_auth() {
+    printf '%s\n' --keychain-profile "${WMB_NOTARY_PROFILE:-notary}" \
+        --keychain "${WMB_NOTARY_KEYCHAIN:-$HOME/Library/Keychains/login.keychain-db}"
+}
+
+# check_signing: with a Developer ID, fail now rather than after the
+# compile when the identity, the timestamp server or the notary credentials
+# can't be used: from SSH, for one, the login keychain is locked.
+check_signing() {
+    local id t
+    id="$(sign_identity)"
+    [[ $id != - ]] || return 0
+    [[ -n "$(sign_team)" ]] || die "WMB_SIGN_IDENTITY ($id) names no team ID"
+    t="$(mktemp -d)"
+    cp /usr/bin/true "$t/probe"
+    codesign --force --sign "$id" --options runtime --timestamp "$t/probe" > "$t/out" 2>&1 ||
+        { cat "$t/out" >&2; rm -rf "$t"; die "can't sign with $id (is the login keychain unlocked? from SSH it isn't)"; }
+    rm -rf "$t"
+    local auth=()
+    while IFS= read -r a; do auth+=("$a"); done < <(notary_auth)
+    xcrun notarytool history "${auth[@]}" > /dev/null 2> "$HOME/.wmb-notary-check.err" ||
+        { head -3 "$HOME/.wmb-notary-check.err" >&2; die "notarytool can't use its credentials (${auth[*]})"; }
+    rm -f "$HOME/.wmb-notary-check.err"
+    log "signing as $id; notarytool's credentials work (${auth[*]})"
+}
+
+# free_gb <dir>: the space available on the volume holding <dir>, in GB
+# (10^9 bytes), as Finder shows it: the volume's capacity for "important
+# usage", which counts purgeable space (update snapshots, caches) that macOS
+# frees when it's needed. df's figure, without it, if that can't be read.
+free_gb() {
+    local b
+    b="$(osascript -l JavaScript - "$1" 2>/dev/null <<'EOF'
+ObjC.import("Foundation");
+function run(argv) {
+    var v = Ref();
+    $.NSURL.fileURLWithPath(argv[0]).getResourceValueForKeyError(
+        v, $.NSURLVolumeAvailableCapacityForImportantUsageKey, null);
+    return v[0] ? String(v[0].js) : "";
+}
+EOF
+)" || b=""
+    if [[ $b =~ ^[0-9]+$ ]]; then echo $(( b / 1000000000 ))
+    else df -k "$1" | awk 'NR == 2 { print int($4 * 1024 / 1e9) }'; fi
+}
+
+# require_free_gb <dir> <GB> <what>: stop before starting <what> unless the
+# volume holding <dir> (or its nearest existing parent) has <GB> GB free
+# (free_gb), so a full disk fails a build at the start rather than an hour
+# in. WMB_MIN_FREE_GB overrides <GB>; 0 skips the check.
+require_free_gb() {
+    local dir="$1" need="${WMB_MIN_FREE_GB:-$2}" what="$3" free
+    [[ $need -gt 0 ]] || return 0
+    while [[ ! -d $dir ]]; do dir="$(dirname "$dir")"; done
+    free="$(free_gb "$dir")"
+    [[ $free -ge $need ]] ||
+        die "only $free GB free on the volume holding $dir; $what needs $need GB (WMB_MIN_FREE_GB overrides)"
+    log "$free GB free on the volume holding $dir ($what needs $need)"
+}
+
 # fetch <url> <sha256> -> prints the path of the verified file in the cache.
 # Every download in a build goes through here, so nothing unpinned gets in.
 fetch() {
@@ -219,22 +300,33 @@ tar_stamped_tree() {
 # can. A LaunchAgent can't read a removable volume (macOS privacy rules), so
 # <dir> and everything the script uses must be on the internal disk. The
 # job is stopped if this shell exits first or <limit-seconds> pass.
+# The job runs under gui-helper (build/gui-helper.c), built once into
+# WMB_GUI_HELPER_DIR (default ~/Library/Caches/wmb-gui-helper) and kept:
+# macOS's privacy prompts (Wine asks for the microphone) then name the
+# helper, and one answer covers every build. Rebuilding it (a changed
+# source, a deleted folder) makes it new to macOS, which asks once more.
 gui_job() {
-    local dir="$1" name="$2" limit="$3" uid label job out status plist tail_pid rc
+    local dir="$1" name="$2" limit="$3" uid label job out status plist tail_pid rc helper
     uid="$(id -u)"
     launchctl print "gui/$uid" > /dev/null 2>&1 ||
         die "$(id -un) has no GUI session on this Mac; log in at the console (or via Screen Sharing)"
+    helper="${WMB_GUI_HELPER_DIR:-$HOME/Library/Caches/wmb-gui-helper}/gui-helper"
+    if [[ ! -x $helper ]]; then
+        mkdir -p "$(dirname "$helper")"
+        /usr/bin/clang -O2 -o "$helper.new" "$WMB_ROOT/build/gui-helper.c" && mv "$helper.new" "$helper" ||
+            die "couldn't build $helper from build/gui-helper.c"
+    fi
     label="wmb.$name.$$"
     job="$dir/$label.sh" out="$dir/$label.log" status="$dir/$label.exit" plist="$dir/$label.plist"
     mkdir -p "$dir"; rm -f "$status"; : > "$out"
     { echo '#!/bin/bash'; cat; } > "$job"
-    /usr/bin/python3 -I - "$plist" "$label" "$job" "$out" "$status" <<'PY'
+    /usr/bin/python3 -I - "$plist" "$label" "$helper" "$job" "$out" "$status" <<'PY'
 import plistlib, sys
-path, label, job, out, status = sys.argv[1:]
+path, label, helper, job, out, status = sys.argv[1:]
 cmd = '/bin/bash "$0" > "$1" 2>&1 < /dev/null; echo $? > "$2"'
 with open(path, "wb") as f:
     plistlib.dump({"Label": label, "RunAtLoad": True,
-                   "ProgramArguments": ["/bin/bash", "-c", cmd, job, out, status]}, f)
+                   "ProgramArguments": [helper, "/bin/bash", "-c", cmd, job, out, status]}, f)
 PY
     # shellcheck disable=SC2064
     trap "launchctl bootout 'gui/$uid/$label' > /dev/null 2>&1 || true; rm -f '$plist'" EXIT

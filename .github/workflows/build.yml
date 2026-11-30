@@ -3,10 +3,13 @@
 # Builds one Wine version on the self-hosted Mac, then attests the files and
 # puts them on a draft release named after the build (wine-11.21-build1).
 # Lane host (the default) builds on the Mac itself, in the GUI session of the
-# runner's user, with the Xcode the toolchain pins (wmb host build); lane vm
-# builds in a fresh VM from the toolchain's pinned Tart image (wmb vm build).
-# The two give the same files apart from BUILD-INFO.json (macfixes 11.22,
-# 2026-11-18); host takes about half the time.
+# runner's user, with the Xcode the toolchain pins (wmb host build), signs
+# the build with the Developer ID below and has Apple notarize it. Lane vm
+# builds in a fresh VM from the toolchain's pinned Tart image (wmb vm
+# build), signed ad hoc: a test build, kept as the run's artifact but never
+# released. The two give the same files apart from BUILD-INFO.json (macfixes
+# 11.22, 2026-11-18) and the code signatures (tools/same-code compares them
+# without); host takes about half the time.
 #
 # Manual only. The self-hosted runner must never run pull-request code,
 # which anyone can open: don't add pull_request triggers here.
@@ -94,6 +97,11 @@ jobs:
       # The same cache for host builds (host.sh), on the Mac's internal disk.
       # Not yet compared with an uncached host build.
       WMB_HOST_CCACHE: "1"
+      # Host builds are signed with this identity from the runner user's
+      # login keychain, and notarized with the notarytool keychain profile
+      # notary (build/sign.sh, build/notarize.sh). VM builds ignore it.
+      WMB_SIGN_IDENTITY: "Developer ID Application: Callum Gare (8VJ5DZRB7T)"
+      WMB_NOTARY_PROFILE: notary
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -128,8 +136,8 @@ jobs:
       # A cancelled or timed-out step leaves vm.sh or host.sh running (the
       # runner doesn't stop it), and with it the VM or the build's job in the
       # GUI session. SIGTERM runs their cleanup: vm.sh shuts the VM down and
-      # deletes it; host.sh's gui_job removes its LaunchAgent, which ends the
-      # build.
+      # deletes it; host.sh boots its LaunchAgent out of launchd, which ends
+      # the build, before removing the repo copy it ran from.
       - name: Stop the build if it didn't finish
         if: always()
         timeout-minutes: 5
@@ -178,6 +186,17 @@ jobs:
         working-directory: dist
         run: sha256sum -c ./*.SHA256SUMS
 
+      # Only notarized builds are released. A VM build is signed ad hoc and
+      # has no notary.json; a host build whose notarization failed or timed
+      # out failed its build job already (./wmb notarize retries it).
+      - name: Check that Apple notarized it
+        run: |
+          f="dist/$TAG.notary.json"
+          [[ -f $f ]] || { echo "::error::no $f: not notarized (a VM build is a test build, never released)"; exit 1; }
+          status="$(jq -r .status "$f")"
+          [[ $status == Accepted ]] || { echo "::error::notarization status $status (submission $(jq -r .submission_id "$f"))"; exit 1; }
+          echo "Notarized: submission $(jq -r .submission_id "$f")"
+
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: |
@@ -189,7 +208,7 @@ jobs:
           subject-path: dist/${{ needs.build.outputs.name }}-macos-x86_64.tar.xz
           sbom-path: dist/${{ needs.build.outputs.name }}-macos-x86_64.spdx.json
 
-      - uses: oras-project/setup-oras@5e2f2482b30b0cb3e14e67f89a80c88c659a7c63 # v2.0.3
+      - uses: oras-project/setup-oras@ac735097e22fe643015b0d19645f7c9a69942128 # v2.0.4
 
       # Third-party sources the build bundles, one copy per version on the
       # container registry (build/publish_sources.py).

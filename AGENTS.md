@@ -30,13 +30,17 @@ projects.
 - `wmb` is the one entry point, locally and in CI: `./wmb build <flavour>
   <version>`, `./wmb vm build …` (the same in a fresh Tart VM),
   `./wmb host build …` (the same on the Mac in the user's GUI session, which
-  is how CI makes releases; byte-identical to a VM build apart from
-  `BUILD-INFO.json`), `./wmb vm quick …` (a test build; see below),
-  `./wmb regress --tree <dir>`.
+  is how CI makes releases, signed and notarized; identical to a VM build
+  apart from `BUILD-INFO.json` and the code signatures), `./wmb vm quick …`
+  (a test build; see below), `./wmb regress --tree <dir>`.
 - `flavours/` defines each flavour: its base, its patch sets
   (`PATCH_SETS`) and the Wine versions it's built for (`VERSIONS`).
   `inputs/<base>/<version>.sh` pins a version's sources. `tools/pin
-  <flavour> <version>` adds a version.
+  <flavour> <version>` adds a version. New WineHQ releases are found
+  daily by `.github/workflows/detect.yml` (`tools/new-releases`): it pins
+  them for `wine` on `main` and starts their builds, and pins them for
+  `macfixes` on a `pin/macfixes-<version>` branch with an issue to
+  review it, or an issue listing the patches to port.
 - `patches/<base>/<set>/<NNNN>-<name>/<name>@<versions>.patch`: each patch,
   one file per copy, in patch sets. The layout, the header format and the
   rules are in [patches/README.md](patches/README.md).
@@ -49,6 +53,42 @@ projects.
   check, archive) and the VM runner.
 - `tools/site.py` generates the website; its pages, stylesheet, script and
   fonts are in `tools/sitegen/`.
+
+## Signing and notarization
+
+- `build/sign.sh` signs every Mach-O file as the last step of packaging.
+  With `WMB_SIGN_IDENTITY` (CI's host builds) it's that Developer ID, with
+  the hardened runtime and a secure timestamp; the four programs get
+  `build/entitlements.plist`. Otherwise it's ad hoc: always for quick
+  builds and in VMs. GStreamer.framework is signed inside out (its files,
+  then the framework), never with `--deep`, which leaves the code in its
+  `lib/` and `libexec/` unsigned.
+- `build/notarize.sh` sends the Mach-O files to Apple while the archives
+  are written and the tests run, and writes `<build ID>.notary.json`.
+  build.yml releases nothing without `"status": "Accepted"` there. When
+  Apple's service fails or times out, `./wmb notarize <build .tar.xz>`
+  (in the GUI session) tries again without a rebuild.
+- Both need the login keychain, which is unlocked only in the user's GUI
+  session: run them in a `gui_job` (lib.sh), as host builds do. From SSH
+  codesign and notarytool fail ("User interaction is not allowed",
+  keychainLocked). `check_signing` (lib.sh) tries both before the compile.
+  The notary profile must be saved into the login keychain
+  (`xcrun notarytool store-credentials notary --key <AuthKey.p8>
+  --key-id <id> --issuer <issuer> --keychain
+  ~/Library/Keychains/login.keychain-db`). Saved without `--keychain` it
+  goes to the data-protection keychain, which macOS closes while the
+  screen is locked: notarytool then says "No Keychain password item found
+  for profile" (meeka, 2026-11-30), though codesign still works.
+- Builds are compared with `tools/same-code A B`, which leaves the code
+  signatures out. A signed tree and an ad hoc one of the same build match
+  (wine and macfixes 11.22, 2026-11-30). Byte comparisons of the main
+  archive no longer work: each signature carries a timestamp.
+- Gatekeeper's view of a file: `spctl -a -t install -vv <file>` ("source=
+  Notarized Developer ID"). `-t exec` rejects any loose program, notarized
+  or not. A shell whose terminal is listed under Developer Tools (System
+  Settings, Privacy & Security) is exempt from Gatekeeper, so run the
+  check that matters, a downloaded and quarantined archive, as a user
+  without that.
 
 ## Fixing a bug
 
@@ -81,7 +121,13 @@ projects.
    patch calls already exists in that version, and leave compiling it to
    the build. Unix-side files (`dlls/ntdll/unix`) can be checked with
    `clang -arch x86_64 -fsyntax-only` and the flags `make -n` shows in a
-   configured tree, borrowing that tree's `config.h`. Then build the ports
+   configured tree, borrowing that tree's `config.h`. When they include
+   `.idl`-generated headers (winemac.drv does), generate them in the
+   unbuilt tree's `include/` with the configured tree's `tools/widl/widl
+   -I. -h -o X.h X.idl`, repeating until none is missing; copying that
+   tree's generated headers instead clashes (`IActivationFilter`, 10.15's
+   against 11.22). winemac.drv's files check with `-D__WINESRC__
+   -DWINE_UNIX_LIB -D_DARWIN_C_SOURCE -I. -I../../include`. Then build the ports
    together. Each
    full build takes over an hour, and a fix whose premise turns out wrong
    costs one build instead of several.
@@ -231,17 +277,31 @@ projects.
   A pending prompt doesn't always stop `afplay`, but it always stops the
   Wine process that raised it: the smoke test's audio probe then prints
   nothing at all (only dyld lines) until its 120 s timeout. Wine's audio
-  setup raises the prompt in every new prefix. `wine` is unsigned, so
-  macOS keys the answer by the binary's path, and a build run from its own
-  folder asks again. smoke.sh therefore runs the tree from one fixed folder
-  (`~/Library/Caches/wmb-smoke/wine`, or `WMB_SMOKE_DIR`), where one Don't
-  Allow covers every later build. A tree run from anywhere else (a
-  regression run, an unpacked release) can still ask. Look for a pending
+  setup raises the prompt in every new prefix. In an ad hoc signed build
+  (quick, VM), macOS keys the answer by the binary's path and its
+  cdhash (the `csreq` of its row in the user's TCC.db): every build whose
+  `bin/wine` differs asks again, even from the same folder. (A Developer
+  ID build's answer is keyed by its identifier and team, which stay the
+  same from build to build.) So `gui_job`
+  (lib.sh) starts each GUI-session job under `build/gui-helper.c`, built
+  once into `~/Library/Caches/wmb-gui-helper` and kept: it spawns the job,
+  so it stays the job's responsible process, and macOS asks about
+  "gui-helper" instead of Wine. One Don't Allow then covers every build,
+  smoke and regression runs alike; sound still plays. Shown on meeka,
+  2026-11-30: with the helper denied, a `bin/wine` re-signed to a new
+  cdhash played sound in a fresh prefix without asking. Wine run any
+  other way (an unpacked release from a terminal) can still ask. Look for a pending
   prompt without the screen: a window owned by `UserNotificationCenter` at
   layer 8 in `CGWindowListCopyWindowInfo` (a few lines of Swift). Clicking
   it from a script needs Accessibility permission (osascript gets "not
   allowed assistive access"). See `.local/AGENTS.md` for a way that needs
   none.
+- Release builds have the hardened runtime and no `get-task-allow`, which
+  by Apple's rules keeps debuggers (`lldb`) from attaching. `vmmap` and
+  `sample` still read them (shown on meeka, 2026-11-30, signed 11.22
+  wineserver). To debug, use a quick or VM build (ad hoc, no hardened
+  runtime), or re-sign a copy of the release ad hoc:
+  `WMB_SIGN_IDENTITY= build/sign.sh <copy>`.
 - `lldb` attaches to Rosetta-translated Wine processes and shows x86
   registers. `sample` shows only native frames.
 - "Exception c0000005 in system thread at <addr>" is a crash in a macOS
@@ -295,7 +355,17 @@ projects.
   check in ("check-in of … failed"): `launchctl bootout` the old one first. `WMH_TESTHOST_STATES=1` makes it ask the
   program's window to minimize, restore and maximize; `WMH_TESTHOST_DROP=
   <file>` drags that file onto it (Notepad opens it, and its title shows
-  it). `WMH_TESTHOST_DISPLAYS="0,0,1512,945,0,0,1512,920"` answers
+  it). `WMH_TESTHOST_RESIZE=1` starts a live resize, asks about a 100x80
+  frame dragged by the bottom right corner and logs the
+  resize_size_reply: the frame the program's WM_SIZING chose. A query the
+  driver answers on the program's thread can deadlock against the program's
+  own threads: `winemac-resize-size-unlocked` was found with a test window
+  (`tools/wmh-testhost/sizing-gl.c`)
+  whose WM_SIZING takes a critical section that an OpenGL thread holds
+  across two `SwapBuffers` (every present takes the driver's `win_data`
+  lock). It hung 4 of 4 runs without the fix, and "blocked by" in an
+  `err+all` log names the other thread. One `SwapBuffers` under the lock
+  didn't hang. `WMH_TESTHOST_DISPLAYS="0,0,1512,945,0,0,1512,920"` answers
   displays_get with that display (frame, then optionally work area; `;`
   separates displays), and `WMH_TESTHOST_DISPLAYS2` switches to another
   answer 3 s after the first question and sends DISPLAYS_CHANGED; without
@@ -333,6 +403,16 @@ projects.
   run a small Windows program in the same prefix that calls `SendInput`.
 - A variable set to an empty string is still set: `getenv()` returns `""`,
   not NULL. Unset it when a test program checks whether it exists.
+- When a game works on 10.0 and breaks on 11.x, check whether a DLL the
+  game ships (d3dx9_*, d3dcompiler_*, xinput and the like) is still
+  loaded from its folder. 11.x builds about 120 DLLs without
+  `--prefer-native` (`EXTRADLLFLAGS` in `dlls/<dll>/Makefile.in`;
+  `IMAGE_DLLCHARACTERISTICS_PREFER_NATIVE`, 0x10, in the built DLL's
+  DllCharacteristics), so Wine's builtin replaces the game's copy. Run
+  once with `WINEDLLOVERRIDES=<dll>=n,b` to tell. White Wolf's save-load
+  hang was Wine's d3dx9_30 `DrawText` word wrap, run in place of the
+  game's own d3dx9_30.dll. A `+font` trace that measures thousands of
+  strings where 10.0 measured hundreds was the sign.
 - `tools/scan16 <game folder>` reads every Windows file's headers and lists
   the 16-bit ones (NE), DOS ones, and 32-bit ones that import 16-bit
   thunks (LoadLibrary16, QT_Thunk and the like, often by ordinal). No 16-bit

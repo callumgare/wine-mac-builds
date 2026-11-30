@@ -8,8 +8,9 @@
 # smoke test opens windows, and Wine started from SSH can't reach the
 # window server. A LaunchAgent can't read a removable volume either, so
 # everything is on the internal disk, in WMB_HOST_DIR (default
-# ~/Library/Caches/wmb-host): a copy of the repo, the downloads cache, and
-# the work directories. A quick build's (work-quick, about 7 GB per Wine
+# ~/Library/Caches/wmb-host): a copy of the repo for each run (repo-<mode>-
+# <pid>, removed when the run ends, so a quick build and a CI build can run
+# at once), the downloads cache, and the work directories. A quick build's (work-quick, about 7 GB per Wine
 # version) is kept, so the next one compiles only what changed. A full
 # build's (work-build) is deleted once it succeeds.
 #
@@ -46,18 +47,47 @@ load_build_inputs "$1" "$2"
 [[ -d "$WMB_TOOLCHAINS_DIR/$TOOLCHAIN" ]] ||
     die "host: toolchain $TOOLCHAIN isn't installed in $WMB_TOOLCHAINS_DIR (./wmb toolchain $TOOLCHAIN)"
 work="$H/work-$mode"
+repo="$H/repo-$mode-$$"
 log "host: wmb $mode $1 $2 -> $BUILD_ID, in the GUI session, work in $work"
+# A full build's work tree (about 7 GB, deleted once it succeeds) and its
+# archives; a quick build of a new version compiles everything (about 8 GB),
+# later ones only what changed.
+if [[ $mode == build ]]; then require_free_gb "$H" 10 "a host build"
+else require_free_gb "$H" 10 "a host quick build"; fi
 
-mkdir -p "$H/repo" "$H/cache" "$work" "$H/out"
+mkdir -p "$repo" "$H/cache" "$work" "$H/out"
+# On the way out, cancelled (CI sends SIGTERM) or not: stop the build's job
+# first (gui_job's own exit boots it out of launchd, which waits for it to
+# end), then remove the repo copy it ran from.
+gui_pid=""
+stop_job() {
+    if [[ -n $gui_pid ]] && kill -0 "$gui_pid" 2>/dev/null; then
+        kill -TERM "$gui_pid" 2>/dev/null || true
+        wait "$gui_pid" 2>/dev/null || true
+    fi
+    rm -rf "$repo" "$repo.job"
+}
+trap stop_job EXIT
+trap 'exit 143' TERM
+trap 'exit 130' INT
+trap 'exit 129' HUP
 rsync -a --delete --exclude /.local --exclude /vm-share --exclude /work \
-    --exclude /out --exclude /.cache --exclude /up "$REPO/" "$H/repo/"
+    --exclude /out --exclude /.cache --exclude /up "$REPO/" "$repo/"
 rm -f "$H/out/$BUILD_ID".* "$H/out/$BUILD_ID"-*
 
-# Tests that take a screenshot need the screen: skip them unless it's ours.
+# Tests that take a screenshot need the screen: skip them unless it's ours
+# and unlocked (screencapture fails on a locked screen). The console
+# session's CGSSessionScreenIsLocked is in IOConsoleUsers.
 no_screen=""
-if [[ -z ${WMB_REGRESS_NO_SCREEN:-} && "$(stat -f %Su /dev/console)" != "$(id -un)" ]]; then
-    log "host: the screen belongs to $(stat -f %Su /dev/console); tests that take it over are skipped"
-    no_screen=1
+if [[ -z ${WMB_REGRESS_NO_SCREEN:-} ]]; then
+    if [[ "$(stat -f %Su /dev/console)" != "$(id -un)" ]]; then
+        log "host: the screen belongs to $(stat -f %Su /dev/console); tests that take it over are skipped"
+        no_screen=1
+    elif ioreg -n Root -d1 -a | plutil -extract IOConsoleUsers json -o - - |
+            /usr/bin/python3 -I -c 'import json, sys; sys.exit(not any(u.get("kCGSSessionOnConsoleKey") and u.get("CGSSessionScreenIsLocked") for u in json.load(sys.stdin)))'; then
+        log "host: the screen is locked; tests that take it over are skipped"
+        no_screen=1
+    fi
 fi
 
 rc=0
@@ -71,8 +101,13 @@ rc=0
     if [[ $mode == build && ${WMB_HOST_CCACHE:-0} == 1 ]]; then
         printf 'export WMB_CCACHE_DIR=%q WMB_CCACHE_MAXSIZE=%q\n' "$H/ccache" "${WMB_CCACHE_MAXSIZE:-10G}"
     fi
-    printf 'cd %q && exec ./wmb %q %q %q\n' "$H/repo" "$mode" "$1" "$2"
-} | gui_job "$H" "host$mode" $((6 * 3600)) || rc=$?
+    printf 'cd %q && exec ./wmb %q %q %q\n' "$repo" "$mode" "$1" "$2"
+} > "$repo.job"
+# A child of its own, not a pipeline: stop_job can then stop it.
+gui_job "$H" "host$mode" $((6 * 3600)) < "$repo.job" &
+gui_pid=$!
+wait "$gui_pid" || rc=$?
+gui_pid=""
 [[ $rc != 124 ]] || die "host: wmb $mode didn't finish within 6 hours"
 [[ $rc == 0 ]] || die "host: wmb $mode failed (exit $rc)"
 
@@ -81,6 +116,11 @@ for f in "$H/out/$BUILD_ID".* "$H/out/$BUILD_ID"-*; do
     [[ -e $f ]] || continue
     cp -c "$f" "$WMB_OUT_DIR/" 2>/dev/null || cp "$f" "$WMB_OUT_DIR/"
 done
+# Once copied, this run's outputs are WMB_OUT_DIR's; left here, every build
+# added about 380 MB to the internal disk.
+if [[ "$(cd "$WMB_OUT_DIR" && pwd -P)" != "$(cd "$H/out" && pwd -P)" ]]; then
+    rm -f "$H/out/$BUILD_ID".* "$H/out/$BUILD_ID"-*
+fi
 # No hostgl.sh run after a full build, as vm.sh does: the build's own
 # regression run was in the GUI session on this Mac, so it ran the OpenGL
 # tests already. A quick build runs them itself (wmb quick).

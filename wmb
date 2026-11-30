@@ -4,8 +4,9 @@
 # wmb: the one entry point, used the same way locally and in CI.
 #
 #   ./wmb toolchain <id> [--archive]     assemble toolchain <id> at /opt/wmb/toolchains/<id>
-#   ./wmb build <flavour> <version>      compile, package, manifest, check, then
-#                                        archive -> out/ while smoke and regress run
+#   ./wmb build <flavour> <version>      compile, package (and sign), manifest, check,
+#                                        then archive -> out/ and notarize while smoke
+#                                        and regress run
 #   ./wmb quick <flavour> <version>      a quick test build: reuses the last source tree
 #                                        and compiles only what changed; no debug
 #                                        symbols, and only the changed modules' tests;
@@ -16,14 +17,18 @@
 #   ./wmb regress --tree <release dir>   run the regression tests on an unpacked release
 #   ./wmb hostgl <build .tar.xz>         run the OpenGL tests on this Mac (vm.sh does this
 #                                        after a build, as VMs have no accelerated OpenGL)
+#   ./wmb notarize <build .tar.xz>       notarize a Developer ID signed build again
+#                                        (build/notarize.sh), in the GUI session
 #   ./wmb vm <command...>                run any of the above in a fresh Tart VM
 #                                        from the toolchain's pinned image (quick:
 #                                        in a VM kept for quick builds)
 #
 # `build` runs on this Mac, using whatever macOS and Xcode it has; the
 # manifest records them. CI makes releases with `host build` (the Mac's
-# Xcode must be the build the toolchain pins) or `vm build` (the pinned
-# image); the two give the same files apart from BUILD-INFO.json.
+# Xcode must be the build the toolchain pins), signed with a Developer ID
+# (WMB_SIGN_IDENTITY) and notarized. `vm build` (the pinned image) gives the
+# same files apart from BUILD-INFO.json and the code signatures, which are
+# ad hoc there (tools/same-code compares builds without them).
 
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
@@ -44,11 +49,15 @@ case "$cmd" in
         set -m
         "$ROOT/build/archive.sh" "$@" &
         archive_pid=$!
+        # Apple's notary service (a Developer ID build) answers meanwhile too.
+        "$ROOT/build/notarize.sh" "$@" &
+        notarize_pid=$!
         set +m
-        trap 'kill -TERM -- -$archive_pid 2>/dev/null || true' EXIT
+        trap 'kill -TERM -- -$archive_pid -$notarize_pid 2>/dev/null || true' EXIT
         "$ROOT/build/smoke.sh" "$@"
         "$ROOT/build/regress.sh" "$@"
         wait $archive_pid || { echo "wmb: archiving failed" >&2; exit 1; }
+        wait $notarize_pid || { echo "wmb: notarization failed (./wmb notarize <build .tar.xz> tries again)" >&2; exit 1; }
         trap - EXIT ;;
     quick)
         [[ $# -eq 2 ]] || { echo "usage: wmb quick <flavour> <version>" >&2; exit 2; }
@@ -67,11 +76,11 @@ case "$cmd" in
         fi ;;
     host)
         exec "$ROOT/build/host.sh" "$@" ;;
-    compile|package|smoke|regress|manifest|check|archive|hostgl)
+    compile|package|smoke|regress|manifest|check|archive|hostgl|notarize)
         exec "$ROOT/build/$cmd.sh" "$@" ;;
     vm)
         exec "$ROOT/build/vm.sh" "$@" ;;
     *)
-        sed -n '4,20p' "$0" | sed 's/^# \{0,1\}//' >&2
+        sed -n '4,24p' "$0" | sed 's/^# \{0,1\}//' >&2
         exit 2 ;;
 esac

@@ -18,12 +18,15 @@
         tools/pin runs this.
     tools/patch extend <flavour> <version> <wine source dir>
         Carry the flavour's patches into a newly pinned version: in order,
-        each patch whose copy for the flavour's previous version applies to
-        <version> without fuzz gets <version> added to that copy (git mv).
-        A copy that needs fuzz isn't carried, and nor is one whose Needed
-        until is <version> or earlier. Patches that don't apply are listed:
-        port them by hand (AGENTS.md). Copies whose Needed until is a
-        condition are carried and listed, to check by hand.
+        each patch the flavour applies at the nearer of its neighbours (the
+        nearest listed versions either side, by pinned order; on a tie the
+        previous one) gets <version> added to the first of its copies that
+        applies without fuzz, nearest version first (git mv). A copy that needs fuzz isn't carried, and nor is one
+        whose Needed until is <version> or earlier. Patches that don't apply
+        are listed: port them by hand (AGENTS.md). Listed to check by hand:
+        copies whose Needed until is a condition. Patches only the farther
+        neighbour applies are listed, not carried: the nearer version
+        usually dropped them on purpose.
         The source directory is changed: pass a scratch copy. tools/pin
         runs this.
     tools/patch rename <old name> <new name> [--base winehq]
@@ -180,38 +183,64 @@ def cmd_extend(argv):
     fl = P.flavour(flavour)
     base, sets = fl["base"], fl["sets"]
     pinned = P.base_versions(base)
-    earlier = [v for v in fl["versions"] if P.version_key(v) < P.version_key(version)]
-    if not earlier:
-        sys.exit(f"{flavour} has no version before {version} to carry patches from")
-    prev = max(earlier, key=P.version_key)
+    key = P.version_key(version)
+    earlier = [v for v in fl["versions"] if P.version_key(v) < key]
+    later = [v for v in fl["versions"] if P.version_key(v) > key]
+    if not earlier and not later:
+        sys.exit(f"{flavour} has no other version to carry patches from")
+    prev = max(earlier, key=P.version_key) if earlier else None
+    nxt = min(later, key=P.version_key) if later else None
     import patch_header
     have = {c.patch.name: c for c in P.resolve(base, sets, version)}
+    at_prev = {c.patch.name: c for c in P.resolve(base, sets, prev)} if prev else {}
+    at_next = {c.patch.name: c for c in P.resolve(base, sets, nxt)} if nxt else {}
+    # The nearer neighbour's patches are the ones to carry (on a tie, the
+    # previous version's); the other's extras are listed, not carried: a
+    # patch the nearer version doesn't take was usually dropped on purpose.
+    def gap(v):
+        return abs(pinned.index(v) - pinned.index(version))
+    near_next = nxt is not None and (prev is None or gap(nxt) < gap(prev))
+    near, near_v, far, far_v = ((at_next, nxt, at_prev, prev) if near_next else
+                                (at_prev, prev, at_next, nxt))
+    patches = {c.patch.name: c.patch for c in near.values()}
+    extras = sorted(n for n in far if n not in near and n not in have)
+
+    def distance(c):
+        return min(abs(pinned.index(v) - pinned.index(version))
+                   for v in c.versions)
+
     carried, missing, ended, conditions = [], [], [], []
-    for c in P.resolve(base, sets, prev):
-        name = c.patch.name
+    for p in sorted(patches.values(), key=lambda p: p.number):
+        name = p.name
         use = have.get(name)
         if use is None:
-            h = patch_header.parse(c.path)
+            h = patch_header.parse(near[name].path)
             until = h.fields.get("Needed until")
             nu = patch_header.needed_until(h)
-            if nu and P.version_key(version) >= P.version_key(nu):
+            if nu and key >= P.version_key(nu):
                 ended.append(f"{name} (Needed until: {until})")
                 continue
             if until and not nu:
                 conditions.append(f"{name} (Needed until: {until})")
-        if use is None and apply(c, src, dry=True):
-            use = c
-            dst = c.path.with_name(
-                f"{name}@{P.format_versions(c.versions + [version], pinned)}.patch")
-            git_mv(c.path, dst)
-            c.path = dst
-            carried.append(name)
+            # Nearest version first; on a tie, the previous version's copy.
+            tries = sorted((c for c in p.copies if c.versions),
+                           key=lambda c: (distance(c), c is not at_prev.get(name)))
+            for c in tries:
+                if apply(c, src, dry=True):
+                    use = c
+                    break
+            if use is not None:
+                dst = use.path.with_name(
+                    f"{name}@{P.format_versions(use.versions + [version], pinned)}.patch")
+                git_mv(use.path, dst)
+                use.path = dst
+                carried.append(name)
         if use is None:
             missing.append(name)
             continue
         if not apply(use, src, dry=False):
             sys.exit(f"{use.file} passed its dry run but didn't apply")
-    print(f"{flavour} {version}: carried {len(carried)} patches from {prev}; "
+    print(f"{flavour} {version}: carried {len(carried)} patches from {near_v}; "
           f"{len(have)} already had a copy for {version}")
     if ended:
         print(f"Not carried (their Needed until is {version} or earlier):")
@@ -226,6 +255,11 @@ def cmd_extend(argv):
         print(f"Needed until a condition: check that it still holds at {version}, and drop the "
               "copy from this version if not:")
         for n in conditions:
+            print(f"  {n}")
+    if extras:
+        print(f"Not carried ({far_v} applies them but {near_v}, the nearer version, doesn't; "
+              f"add a copy by hand if {version} needs one):")
+        for n in extras:
             print(f"  {n}")
 
 
@@ -260,6 +294,8 @@ def cmd_rename(argv):
 def cmd_refresh(argv):
     import tempfile
     fuzz = opt(argv, "--fuzz", None)
+    force = "--force" in argv
+    argv = [a for a in argv if a != "--force"]
     flavour, version, *names = argv
     fl = P.flavour(flavour)
     copies = P.resolve(fl["base"], fl["sets"], version)
@@ -271,7 +307,7 @@ def cmd_refresh(argv):
         refreshed = []
         for c in copies:
             wanted = not names or c.patch.name in names
-            if apply(c, src, dry=True):
+            if not (force and names and wanted) and apply(c, src, dry=True):
                 apply(c, src, dry=False)
                 continue
             if not wanted:
@@ -311,10 +347,16 @@ def cmd_refresh(argv):
             for f in files:
                 a = before / f if (before / f).exists() else pathlib.Path("/dev/null")
                 b = src / f if (src / f).exists() else pathlib.Path("/dev/null")
-                d = subprocess.run(["diff", "-u", "--label", f"a/{f}", "--label", f"b/{f}", str(a), str(b)],
+                # A created or deleted file is labelled /dev/null, as git does,
+                # so every patch(1) knows to create or remove it.
+                old = "/dev/null" if str(a) == "/dev/null" else f"a/{f}"
+                new = "/dev/null" if str(b) == "/dev/null" else f"b/{f}"
+                d = subprocess.run(["diff", "-u", "--label", old, "--label", new, str(a), str(b)],
                                    capture_output=True, text=True).stdout
                 if d:
-                    diff.append(f"diff --git a/{f} b/{f}\n{d}")
+                    mode = ("new file mode 100644\n" if old == "/dev/null" else
+                            "deleted file mode 100644\n" if new == "/dev/null" else "")
+                    diff.append(f"diff --git a/{f} b/{f}\n{mode}{d}")
             c.path.write_text(head + "\n\n" + "".join(diff))
             refreshed.append(c.file)
     for f in refreshed:

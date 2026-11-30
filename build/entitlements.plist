@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Entitlements of the programs in a Developer ID signed build (build/sign.sh):
+  bin/wine, bin/wineserver, lib/wine/x86_64-unix/wine and GStreamer's
+  gst-plugin-scanner. Libraries take their process's entitlements and get none.
+
+  allow-unsigned-executable-memory: Windows programs' code is mapped and
+  written at run time, never signed.
+  disable-library-validation: a host app or a user may load its own libraries
+  into Wine (DYLD_INSERT_LIBRARIES, plugins) that aren't signed by this team.
+  allow-dyld-environment-variables: so they can, and for DYLD_* debugging
+  (the smoke test uses DYLD_PRINT_LIBRARIES).
+  device.audio-input: Windows programs that record sound; without it macOS
+  never asks and the microphone reads silence.
+-->
+<plist version="1.0">
+<dict>
+	<key>com.apple.security.cs.allow-unsigned-executable-memory</key>
+	<true/>
+	<key>com.apple.security.cs.disable-library-validation</key>
+	<true/>
+	<key>com.apple.security.cs.allow-dyld-environment-variables</key>
+	<true/>
+	<key>com.apple.security.device.audio-input</key>
+	<true/>
+</dict>
+</plist>

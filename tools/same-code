@@ -1,0 +1,137 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: LGPL-2.1-or-later
+"""same-code: check that two builds are identical apart from code signatures.
+
+    tools/same-code [--ignore PATH]... A B
+
+A and B are unpacked build trees or main tarballs (.tar.xz). Every file is
+compared: Mach-O files with their code signatures left out, everything else
+byte for byte. Exits 0 when nothing differs, 1 when something does (listed),
+2 on bad arguments.
+
+A signed build differs from an unsigned or ad hoc signed one only in each
+Mach-O's signature: the blob LC_CODE_SIGNATURE points to at the end of
+__LINKEDIT, that command's size field, and __LINKEDIT's sizes, which grow
+with it. So per architecture slice this hashes the bytes before the
+signature with those three fields zeroed. Files in a bundle's _CodeSignature/
+(the bundle's seal) are skipped. A Mach-O without a signature is hashed
+whole, so it never matches a signed one. BUILD-INFO.json differs between
+lanes and builds; --ignore BUILD-INFO.json leaves it out.
+
+Standard library only.
+"""
+
+import argparse
+import hashlib
+import os
+import struct
+import sys
+import tarfile
+import tempfile
+
+LC_SEGMENT_64 = 0x19
+LC_CODE_SIGNATURE = 0x1D
+MH_MAGIC_64 = 0xFEEDFACF
+FAT_MAGIC = 0xCAFEBABE
+
+
+def slice_digest(data, off, size):
+    """sha256 of one thin 64-bit Mach-O slice, signature left out."""
+    buf = bytearray(data[off:off + size])
+    magic, _cpu, _sub, _ftype, ncmds, _sizeofcmds = struct.unpack_from("<IiiIII", buf, 0)
+    if magic != MH_MAGIC_64:
+        return hashlib.sha256(buf).hexdigest()
+    p, end = 32, len(buf)
+    for _ in range(ncmds):
+        cmd, cmdsize = struct.unpack_from("<II", buf, p)
+        if cmd == LC_SEGMENT_64 and buf[p + 8:p + 24].rstrip(b"\0") == b"__LINKEDIT":
+            buf[p + 32:p + 40] = bytes(8)     # vmsize
+            buf[p + 48:p + 56] = bytes(8)     # filesize
+        elif cmd == LC_CODE_SIGNATURE:
+            dataoff, = struct.unpack_from("<I", buf, p + 8)
+            buf[p + 12:p + 16] = bytes(4)     # datasize
+            end = dataoff
+        p += cmdsize
+    return hashlib.sha256(bytes(buf[:end])).hexdigest()
+
+
+def digest(path):
+    """('macho', [per-slice digests]) or ('file', sha256)."""
+    with open(path, "rb") as f:
+        data = f.read()
+    if len(data) >= 4:
+        le, = struct.unpack_from("<I", data, 0)
+        be, = struct.unpack_from(">I", data, 0)
+        if le == MH_MAGIC_64:
+            return ("macho", [slice_digest(data, 0, len(data))])
+        if be == FAT_MAGIC:
+            n, = struct.unpack_from(">I", data, 4)
+            slices = []
+            for i in range(n):
+                cpu, sub, off, size, _align = struct.unpack_from(">iiIII", data, 8 + 20 * i)
+                slices.append(f"{cpu}/{sub & 0xFFFFFF}:{slice_digest(data, off, size)}")
+            return ("macho", slices)
+    return ("file", hashlib.sha256(data).hexdigest())
+
+
+def tree(arg, tmp):
+    """The build's top folder: arg itself, or the one folder a tarball holds."""
+    if os.path.isfile(arg):
+        d = tempfile.mkdtemp(dir=tmp)
+        with tarfile.open(arg) as t:
+            try:
+                t.extractall(d, filter="tar")
+            except TypeError:                 # Python before 3.12 (and 3.9.17)
+                t.extractall(d)
+        arg = d
+    entries = [e for e in os.listdir(arg) if not e.startswith(".")]
+    if "bin" not in entries and len(entries) == 1:
+        arg = os.path.join(arg, entries[0])
+    return arg
+
+
+def listing(root, ignore):
+    out = {}
+    for d, dirs, files in os.walk(root):
+        dirs[:] = [x for x in dirs if x != "_CodeSignature"]
+        for name in dirs + files:
+            p = os.path.join(d, name)
+            rel = os.path.relpath(p, root)
+            if rel in ignore:
+                continue
+            if os.path.islink(p):
+                out[rel] = ("link", os.readlink(p))
+            elif os.path.isfile(p):
+                out[rel] = digest(p)
+            elif name in files:
+                out[rel] = ("other", "")
+    return out
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--ignore", action="append", default=[], metavar="PATH",
+                    help="a path in the build to leave out (repeatable)")
+    ap.add_argument("a")
+    ap.add_argument("b")
+    args = ap.parse_args()
+    with tempfile.TemporaryDirectory() as tmp:
+        a = listing(tree(args.a, tmp), set(args.ignore))
+        b = listing(tree(args.b, tmp), set(args.ignore))
+    diffs = []
+    for rel in sorted(a.keys() | b.keys()):
+        if rel not in b:
+            diffs.append(f"only in A: {rel}")
+        elif rel not in a:
+            diffs.append(f"only in B: {rel}")
+        elif a[rel] != b[rel]:
+            diffs.append(f"differs: {rel}")
+    machos = sum(1 for v in a.values() if v[0] == "macho")
+    for line in diffs:
+        print(line)
+    print(f"{len(a)} entries, {machos} Mach-O; {len(diffs)} differ", file=sys.stderr)
+    return 1 if diffs else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
