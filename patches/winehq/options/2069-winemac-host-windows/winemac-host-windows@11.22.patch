@@ -85,7 +85,11 @@ Expects before it: winemac-centre-fullscreen-gdi,
 Related: winemac-clip-follows-window, winemac-cocoa-start-wait; cursor
  clips go through macdrv_clip_cursor, which host mode hooks, and host mode
  still waits for Cocoa to start
-Status: 11.22: 2026-11-28: QUERY_RESIZE_SIZE added; quick20261128T010948
+Status: 11.22: 2026-12-01: event times go through ticksForEventTime (the
+ plain driver's uptime-to-tick adjustment); before, on a Mac that had slept
+ since boot, every hosted event was hours old (Second Chance: a cnc-ddraw
+ game ignored clicks after losing and regaining focus). Not built yet.
+ 11.22: 2026-11-28: QUERY_RESIZE_SIZE added; quick20261128T010948
  (meeka, M1 Max, macOS 26.7.2): wmh-testhost's bottom-right question was
  answered from WM_SIZING; with winemac-resize-size-unlocked, Old Clock in
  Second Chance's host kept 640x480; other edges not run.
@@ -616,8 +620,8 @@ index 0000000..aba2082
 +
 +static unsigned long event_time_ms(double seconds)
 +{
-+    if (seconds > 0) return (unsigned long)(seconds * 1000.0);
-+    return (unsigned long)([[NSProcessInfo processInfo] systemUptime] * 1000.0);
++    if (seconds <= 0) seconds = [[NSProcessInfo processInfo] systemUptime];
++    return (unsigned long)[[WineApplicationController sharedController] ticksForEventTime:seconds];
 +}
 +
 +static void post_event(const struct wmh_event *ev, uint32_t serial)
