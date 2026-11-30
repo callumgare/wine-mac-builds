@@ -6,8 +6,9 @@ every Wine release ([official builds are here](https://github.com/Gcenx/macOS_Wi
 They're aimed at providing builds of wine for apps that bundle it and for people who
 want a specific Wine version that will still be downloadable years from now.
 
-> **Status: not released yet.** The build scripts are being written and tested.
-> Nothing published so far is permanent.
+> **Status: first builds.** `wine-macfixes-11.22-build1` is the first published
+> build; others follow once they're checked. Published builds are permanent
+> (see Goals); unpublished drafts are not.
 
 ## Goals
 
