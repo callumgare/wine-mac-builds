@@ -49,6 +49,11 @@ load_build_inputs "$1" "$2"
 work="$H/work-$mode"
 repo="$H/repo-$mode-$$"
 log "host: wmb $mode $1 $2 -> $BUILD_ID, in the GUI session, work in $work"
+# A full build's work tree, debug symbols and archives, with the ccache
+# growing to its cap, and margin; a quick build of a new version compiles
+# everything (about 8 GB), later ones only what changed.
+if [[ $mode == build ]]; then require_free_gb "$H" 20 "a host build"
+else require_free_gb "$H" 10 "a host quick build"; fi
 
 mkdir -p "$repo" "$H/cache" "$work" "$H/out"
 trap 'rm -rf "$repo"' EXIT
@@ -92,6 +97,11 @@ for f in "$H/out/$BUILD_ID".* "$H/out/$BUILD_ID"-*; do
     [[ -e $f ]] || continue
     cp -c "$f" "$WMB_OUT_DIR/" 2>/dev/null || cp "$f" "$WMB_OUT_DIR/"
 done
+# Once copied, this run's outputs are WMB_OUT_DIR's; left here, every build
+# added about 380 MB to the internal disk.
+if [[ "$(cd "$WMB_OUT_DIR" && pwd -P)" != "$(cd "$H/out" && pwd -P)" ]]; then
+    rm -f "$H/out/$BUILD_ID".* "$H/out/$BUILD_ID"-*
+fi
 # No hostgl.sh run after a full build, as vm.sh does: the build's own
 # regression run was in the GUI session on this Mac, so it ran the OpenGL
 # tests already. A quick build runs them itself (wmb quick).

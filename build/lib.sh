@@ -34,6 +34,20 @@ clean_path() {
 
 sha256_of() { shasum -a 256 "$1" | cut -d' ' -f1; }
 
+# require_free_gb <dir> <GB> <what>: stop before starting <what> unless the
+# volume holding <dir> (or its nearest existing parent) has <GB> GB free, so
+# a full disk fails a build at the start rather than an hour in.
+# WMB_MIN_FREE_GB overrides <GB>; 0 skips the check.
+require_free_gb() {
+    local dir="$1" need="${WMB_MIN_FREE_GB:-$2}" what="$3" free
+    [[ $need -gt 0 ]] || return 0
+    while [[ ! -d $dir ]]; do dir="$(dirname "$dir")"; done
+    free="$(df -k "$dir" | awk 'NR == 2 { print int($4 / 1048576) }')"
+    [[ $free -ge $need ]] ||
+        die "only $free GB free on the volume holding $dir; $what needs $need GB (WMB_MIN_FREE_GB overrides)"
+    log "$free GB free on the volume holding $dir ($what needs $need)"
+}
+
 # fetch <url> <sha256> -> prints the path of the verified file in the cache.
 # Every download in a build goes through here, so nothing unpinned gets in.
 fetch() {

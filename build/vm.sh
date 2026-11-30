@@ -66,6 +66,11 @@ esac
 load_toolchain "$tc_id"
 
 command -v tart >/dev/null || die "tart isn't installed (brew install openai/tools/tart)"
+# A build VM's disk grows by the whole build, and the ccache disk image
+# (WMB_VM_CCACHE_GB) by up to its size; the kept quick VM grows by about
+# 8 GB per new version.
+if [[ $QUICK -eq 1 ]]; then require_free_gb "${TART_HOME:-$HOME/.tart}" 15 "a VM quick build"
+else require_free_gb "${TART_HOME:-$HOME/.tart}" 50 "a VM build"; fi
 SHARE="${WMB_VM_SHARE:-$WMB_ROOT/vm-share}"
 mkdir -p "$SHARE/repo" "$SHARE/cache" "$SHARE/out" "$SHARE/logs"
 rsync -a --delete --exclude /vm-share --exclude /work --exclude /out --exclude /.cache \
