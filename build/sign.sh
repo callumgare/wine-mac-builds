@@ -18,7 +18,7 @@
 # identifier and team) carry from one build to the next: ID_PREFIX plus the
 # file's path in the build with / as ., or for GStreamer's files, .gstreamer.
 # plus the path inside Versions/<version>. ID_PREFIX is
-# au.gare.callum.wine-mac-builds from Wine 11.23 on, and
+# au.gare.callum.wine from Wine 11.23 on, and
 # io.github.callumgare.wine-mac-builds before, so rebuilds of older versions
 # keep their identifiers. It leaves the Wine version out on purpose: a new
 # identifier asks every privacy question again.
@@ -33,7 +33,7 @@ T="$(cd "$1" && pwd)"
 major="${2%%.*}"; minor="${2#*.}"; minor="${minor%%[!0-9]*}"   # 11.0-rc1: 11, 0
 [[ $major =~ ^[0-9]+$ && $minor =~ ^[0-9]+$ ]] || die "sign.sh: bad Wine version: $2"
 if (( major > 11 || (major == 11 && minor >= 23) )); then
-    ID_PREFIX="au.gare.callum.wine-mac-builds"
+    ID_PREFIX="au.gare.callum.wine"
 else
     ID_PREFIX="io.github.callumgare.wine-mac-builds"
 fi
