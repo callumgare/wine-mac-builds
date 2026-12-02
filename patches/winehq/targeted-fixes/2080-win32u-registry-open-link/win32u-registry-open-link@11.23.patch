@@ -1,0 +1,61 @@
+SPDX-License-Identifier: LGPL-2.1-or-later
+Summary: Open the link itself when win32u creates a registry key with REG_OPTION_OPEN_LINK
+Category: graphics
+Kind: fix
+Origin: wine-mac-builds
+Upstream: candidate (draft in .local/bug-reports/)
+Why: win32u keeps each display source's settings under Sources\<name> and
+ points the logically numbered HKCC ...\Control\Video\{guid}\NNNN keys at
+ them with registry links. To point an existing link somewhere else,
+ write_source_to_registry opens it with REG_OPTION_OPEN_LINK and rewrites its
+ SymbolicLinkValue. win32u's reg_create_key passed that option to
+ NtCreateKey without the OBJ_OPENLINK attribute that kernelbase's
+ RegCreateKeyEx adds for it, and wineserver only goes by the attribute, so
+ the link was followed: the new SymbolicLinkValue was written into the old
+ target and the link kept pointing at it. A source slot therefore kept the
+ display it was first created for. When the displays change (one added,
+ made main, or removed) the slots can name the wrong display, or one that
+ is gone: then no monitor is found for the primary source, and Win32 falls
+ back to a 1024x768 screen ("WinDisc"), with "find_monitor_from_path Failed
+ to find monitor with path" on every display update. The same happens on
+ WineHQ master (2026-12-02). Now reg_create_key sets OBJ_OPENLINK for
+ REG_OPTION_OPEN_LINK on the key's last component, as kernelbase does.
+Programs: Nancy Drew: The White Wolf of Icicle Creek, The Secret of the Old
+ Clock and Iji (Second Chance, 2026-12-01): after the display a fullscreen
+ game was on was unplugged (an external Dell on a MacBook, or a virtual
+ display made main and removed), Wine kept the removed display as its only
+ monitor and fell back to 1024x768. White Wolf's fullscreen window shrank
+ to 1024x768; Old Clock's cursor clip was cut to 1024x768.
+Seen on: macOS 26.7, M1 Max (meeka), with a virtual display; MacBook with a
+ Dell (kiya)
+No test: needs a display to be added or removed while Wine runs
+Status: 11.23: 2026-12-02: the 11.22 copy (never released), unchanged; not
+ built yet
+ 11.22: 2026-12-02: local quick builds on meeka (macOS 26.7), a
+ fullscreen popup on a virtual main display that was then removed: build1
+ fell back to WinDisc 1024x768 2 of 2, with this patch 0 of 3 (the
+ remaining display was left at 2560,0 until
+ win32u-emulated-mode-follows-display). 2026-12-02: Second Chance on
+ kiya (host mode), with the other two display patches: no WinDisc
+ fallback and no find_monitor_from_path in 6 of 6 games; not yet in a
+ release build
+
+diff --git a/dlls/win32u/font.c b/dlls/win32u/font.c
+--- a/dlls/win32u/font.c
++++ b/dlls/win32u/font.c
+@@ -542,6 +542,7 @@
+     attr.Attributes = 0;
+     attr.SecurityDescriptor = NULL;
+     attr.SecurityQualityOfService = NULL;
++    if (options & REG_OPTION_OPEN_LINK) attr.Attributes |= OBJ_OPENLINK;
+ 
+     status = NtCreateKey( &ret, MAXIMUM_ALLOWED, &attr, 0, NULL, options, disposition );
+     if (status == STATUS_OBJECT_NAME_NOT_FOUND)
+@@ -560,6 +561,7 @@
+         {
+             unsigned int subkey_options = options;
+             if (i < len) subkey_options &= ~(REG_OPTION_CREATE_LINK | REG_OPTION_OPEN_LINK);
++            attr.Attributes = subkey_options & REG_OPTION_OPEN_LINK ? OBJ_OPENLINK : 0;
+             nameW.Buffer = (WCHAR *)name + pos;
+             nameW.Length = (i - pos) * sizeof(WCHAR);
+             status = NtCreateKey( &ret, MAXIMUM_ALLOWED, &attr, 0, NULL, subkey_options, disposition );

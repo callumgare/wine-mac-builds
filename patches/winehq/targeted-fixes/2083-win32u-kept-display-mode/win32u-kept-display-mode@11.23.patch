@@ -1,0 +1,229 @@
+SPDX-License-Identifier: LGPL-2.1-or-later
+Summary: With EmulateModeset, accept the mode a program had before the host changed its display
+Category: graphics
+Kind: fix
+Origin: wine-mac-builds
+Upstream: no
+Why: With EmulateModeset, win32u accepts only the modes it lists for a
+ display: common sizes that fit within it, plus the host's own modes. When
+ the host changes a display under a running program (the display it was
+ on is removed, or its mode changes), the program's old mode may no longer
+ be listed, and a program that sets it again gets DISP_CHANGE_BADMODE.
+ Secrets Can Kill Remastered runs at the desktop's mode (2560x1440 on an
+ external display made main). After that display was unplugged, its
+ IDirect3DDevice9::Reset asked for 2560x1440 on the remaining 1512x945
+ display, ChangeDisplaySettings returned -2, and the game quit. Now, when
+ a display update finds the host's displays changed (one added, removed,
+ moved or resized), the modes the displays had just before are kept for
+ the session (up to 8, newest first) in a volatile registry key. A mode
+ that isn't listed but matches a kept one is accepted, and the existing
+ virtual-to-raw mapping scales it to fit, below 1 included.
+ EnumDisplaySettings is unchanged. A program's own mode changes don't
+ add to the list: the host's displays stay the same.
+Programs: Secrets Can Kill Remastered (Second Chance, 2026-12-02): quit at
+ its Reset after the display it was on was unplugged (plain driver), or at
+ the first switch away and back (host mode).
+Seen on: macOS 26.7, M1 Max (meeka) and a notched MacBook (kiya, Second
+ Chance)
+Uncertain: Kept modes are shared by all displays, not tied to the one
+ they came from: after an unplug the program's mode was on the removed
+ display, and the program sets it on the one left. Two displays at a kept
+ size larger than one of them may overlap in the virtual layout.
+Related: win32u-emulated-mode-follows-display, win32u-registry-open-link
+No test: needs a display to be added or removed while Wine runs
+Status: 11.23: 2026-12-02: the 11.22 copy (never released), unchanged; not
+ built yet
+ 11.22: 2026-12-02: local quick build on meeka (macOS 26.7), plain
+ driver, EmulateModeset, a virtual 2560x1440 main display removed with the
+ other display at 1920x1080: ChangeDisplaySettingsEx(2560x1440) afterwards
+ returned 0 and Wine reported 2560x1440 on the remaining display, 1 of 1
+ (the previous build without the patch: -2, 1 of 1). The kept list held
+ 2560x1440, and was empty after wineserver -k. D3D9 Reset to the old mode
+ returned success with and without the patch, but didn't change the mode:
+ not this path. Not seen: the scaled picture.
+
+diff --git a/dlls/win32u/sysparams.c b/dlls/win32u/sysparams.c
+--- a/dlls/win32u/sysparams.c
++++ b/dlls/win32u/sysparams.c
+@@ -542,8 +542,154 @@
+     if (!query_reg_ascii_value( hkey, key, value, sizeof(value_buf) )) return FALSE;
+     memcpy( &mode->dmFields, value->Data, offsetof(DEVMODEW, dmICMMethod) - offsetof(DEVMODEW, dmFields) );
+     return TRUE;
++}
++
++/* With EmulateModeset, the modes the displays had just before the host
++ * changed them (a display added, removed, moved or resized under a running
++ * program) are kept for the session, in a volatile key, so a program that
++ * sets its old mode again gets it, scaled to fit, though the mode isn't
++ * listed for the display now. */
++static const char kept_modes_keyA[] = "\\Registry\\Machine\\System\\CurrentControlSet\\Control\\WineKeptDisplayModes";
++#define MAX_KEPT_MODES 8
++
++struct display_snapshot
++{
++    UINT count;
++    DEVMODEW current[MAX_KEPT_MODES];
++    DEVMODEW physical[MAX_KEPT_MODES];
++};
++
++static UINT read_kept_modes( DEVMODEW *modes )
++{
++    char value_buf[offsetof(KEY_VALUE_PARTIAL_INFORMATION, Data[MAX_KEPT_MODES * sizeof(DEVMODEW)])];
++    KEY_VALUE_PARTIAL_INFORMATION *value = (void *)value_buf;
++    UINT count = 0;
++    HKEY hkey;
++
++    if (!(hkey = reg_open_ascii_key( NULL, kept_modes_keyA ))) return 0;
++    if (query_reg_ascii_value( hkey, "Modes", value, sizeof(value_buf) ) && value->Type == REG_BINARY)
++    {
++        count = min( value->DataLength / sizeof(DEVMODEW), MAX_KEPT_MODES );
++        memcpy( modes, value->Data, count * sizeof(DEVMODEW) );
++    }
++    NtClose( hkey );
++    return count;
++}
++
++static BOOL is_same_kept_mode( const DEVMODEW *a, const DEVMODEW *b )
++{
++    return a->dmPelsWidth == b->dmPelsWidth && a->dmPelsHeight == b->dmPelsHeight &&
++           a->dmBitsPerPel == b->dmBitsPerPel && a->dmDisplayOrientation == b->dmDisplayOrientation;
++}
++
++/* the snapshot's modes come first; older kept modes follow until the list is full */
++static void keep_modes( const struct display_snapshot *snapshot )
++{
++    DEVMODEW old[MAX_KEPT_MODES], modes[MAX_KEPT_MODES];
++    UINT old_count = read_kept_modes( old ), count = 0, i, j;
++    HKEY hkey;
++
++    for (i = 0; i < snapshot->count + old_count && count < MAX_KEPT_MODES; i++)
++    {
++        const DEVMODEW *mode = i < snapshot->count ? &snapshot->current[i] : &old[i - snapshot->count];
++
++        for (j = 0; j < count; j++) if (is_same_kept_mode( &modes[j], mode )) break;
++        if (j < count) continue;
++        modes[count] = *mode;
++        modes[count].dmSize = sizeof(DEVMODEW);
++        modes[count].dmDriverExtra = 0;
++        TRACE( "keeping %s\n", debugstr_devmodew( &modes[count] ) );
++        count++;
++    }
++
++    if (!(hkey = reg_create_ascii_key( NULL, kept_modes_keyA, REG_OPTION_VOLATILE, NULL ))) return;
++    set_reg_value( hkey, modesW, REG_BINARY, modes, count * sizeof(*modes) );
++    NtClose( hkey );
++}
++
++/* display_lock must be held: what each display's mode was before an update */
++static void snapshot_sources( struct display_snapshot *snapshot )
++{
++    struct source *source;
++    HKEY hkey;
++
++    snapshot->count = 0;
++    if (!emulate_modeset) return;
++
++    LIST_FOR_EACH_ENTRY( source, &sources, struct source, entry )
++    {
++        DEVMODEW *current = &snapshot->current[snapshot->count], *physical = &snapshot->physical[snapshot->count];
++        BOOL ok;
++
++        if (snapshot->count == MAX_KEPT_MODES) break;
++        if (!(source->state_flags & DISPLAY_DEVICE_ATTACHED_TO_DESKTOP)) continue;
++        if (!(hkey = reg_open_ascii_key( config_key, source->path ))) continue;
++        ok = read_source_mode( hkey, ENUM_CURRENT_SETTINGS, current ) &&
++             read_source_mode( hkey, WINE_ENUM_PHYSICAL_SETTINGS, physical );
++        NtClose( hkey );
++        if (ok && !is_detached_mode( current )) snapshot->count++;
++    }
+ }
+ 
++/* display_lock must be held: keep the snapshot's modes if the host changed its displays */
++static void keep_modes_if_host_changed( const struct display_snapshot *snapshot )
++{
++    struct source *source;
++    UINT count = 0, i;
++
++    if (!snapshot->count) return;
++
++    LIST_FOR_EACH_ENTRY( source, &sources, struct source, entry )
++    {
++        const DEVMODEW *physical = &source->physical;
++
++        if (!(source->state_flags & DISPLAY_DEVICE_ATTACHED_TO_DESKTOP) || is_detached_mode( &source->current )) continue;
++        for (i = 0; i < snapshot->count; i++)
++        {
++            const DEVMODEW *old = &snapshot->physical[i];
++            if (old->dmPelsWidth == physical->dmPelsWidth && old->dmPelsHeight == physical->dmPelsHeight &&
++                old->dmPosition.x == physical->dmPosition.x && old->dmPosition.y == physical->dmPosition.y)
++                break;
++        }
++        if (i == snapshot->count) break;
++        count++;
++    }
++
++    if (&source->entry == &sources && count == snapshot->count) return; /* the same displays */
++    keep_modes( snapshot );
++}
++
++/* a kept mode the program asks for: accepted as it is, scaled to fit the display */
++static BOOL find_kept_mode( DEVMODEW *full_mode )
++{
++    DEVMODEW modes[MAX_KEPT_MODES];
++    UINT count, i;
++
++    if (!emulate_modeset || is_detached_mode( full_mode )) return FALSE;
++    count = read_kept_modes( modes );
++
++    for (i = 0; i < count; i++)
++    {
++        const DEVMODEW *mode = &modes[i];
++        POINTL position = full_mode->dmPosition;
++        DWORD frequency = devmode_get( full_mode, DM_DISPLAYFREQUENCY );
++
++        if (full_mode->dmPelsWidth != mode->dmPelsWidth || full_mode->dmPelsHeight != mode->dmPelsHeight) continue;
++        if ((full_mode->dmFields & DM_BITSPERPEL) && full_mode->dmBitsPerPel &&
++            full_mode->dmBitsPerPel != mode->dmBitsPerPel) continue;
++        if ((full_mode->dmFields & DM_DISPLAYORIENTATION) &&
++            full_mode->dmDisplayOrientation != mode->dmDisplayOrientation) continue;
++
++        TRACE( "using kept mode %s\n", debugstr_devmodew( mode ) );
++        *full_mode = *mode;
++        if (frequency > 1) full_mode->dmDisplayFrequency = frequency;
++        full_mode->dmFields |= DM_POSITION;
++        full_mode->dmPosition = position;
++        return TRUE;
++    }
++    return FALSE;
++}
++
+ static BOOL source_get_registry_settings( const struct source *source, DEVMODEW *mode )
+ {
+     BOOL ret = FALSE;
+@@ -2943,6 +3089,9 @@
+     if (!force && !update_display_cache_from_registry( serial )) force = TRUE;
+     if (force)
+     {
++        struct display_snapshot snapshot;
++
++        snapshot_sources( &snapshot );
+         if (!get_vulkan_gpus( &ctx.vulkan_gpus )) WARN( "Failed to find any Vulkan GPU\n" );
+         if (!get_opengl_gpus( &ctx.opengl_gpus )) WARN( "Failed to find any OpenGL GPU\n" );
+         if (!(status = update_display_devices( &ctx ))) commit_display_devices( &ctx );
+@@ -2950,6 +3099,7 @@
+         release_display_manager_ctx( &ctx );
+ 
+         ret = update_display_cache_from_registry( serial );
++        if (ret) keep_modes_if_host_changed( &snapshot );
+     }
+ 
+     if (!ret)
+@@ -4215,7 +4365,7 @@
+         full_mode->dmPosition = position;
+     }
+ 
+-    return source_mode != NULL;
++    return source_mode != NULL || find_kept_mode( full_mode );
+ }
+ 
+ static DEVMODEW *get_display_settings( struct source *target, const DEVMODEW *devmode )

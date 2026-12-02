@@ -1,0 +1,91 @@
+SPDX-License-Identifier: LGPL-2.1-or-later
+Summary: Keep a display's emulated modes in step when the host moves or resizes the display
+Category: graphics
+Kind: fix
+Origin: wine-mac-builds
+Upstream: candidate (not drafted)
+Why: With EmulateModeset, win32u keeps each display source's current mode
+ (and the registry mode that ChangeDisplaySettings(NULL) restores) in the
+ registry and reuses them on every display update, so a mode a program
+ set survives. They kept their old position and size as well. On a Mac
+ with a second display made main and then removed, the built-in display,
+ now the only and primary one, stayed at 2560,0-5120,1440 rather than
+ 0,0, although the driver reported it at 0,0. In host mode on a notched
+ MacBook, the built-in display was first reported 1512x982 and a moment
+ later, once the host's display answer caught up, 1512x945; the saved
+ 1512x982 stayed the current mode, and win32u scaled windows and views by
+ 945/982. Now, when the host's physical mode differs from the one saved at
+ the last update: a saved mode that is still the old physical size
+ becomes the new physical mode (no program chose it), and any other
+ takes the new position, keeping the size a program chose. (Shifting the
+ position by the host's move instead put the display at -1760,0 after
+ White Wolf had set 800x600 on the removed display, as win32u had placed
+ it at 800,0 beside the shrunk primary.) The same code is in WineHQ master
+ (2026-12-02).
+Programs: Nancy Drew: The White Wolf of Icicle Creek, The Secret of the Old
+ Clock and Iji (Second Chance, 2026-12-01), after the display a
+ fullscreen game was on was unplugged, with EmulateModeset on.
+Seen on: macOS 26.7, M1 Max (meeka), with a virtual display made main and
+ removed
+Uncertain: The host-mode case (the notched MacBook) is reasoned from
+ Second Chance's report and registry dump; on meeka only plain-mode
+ equivalents were run (a display removed, a display's own mode changed).
+ Not tried: a program that moves a display itself with
+ ChangeDisplaySettingsEx and DM_POSITION while the host layout changes.
+Related: win32u-registry-open-link
+No test: needs a display to be added or removed while Wine runs
+Status: 11.23: 2026-12-02: the 11.22 copy (never released), unchanged; not
+ built yet
+ 11.22: 2026-12-02: local quick build on meeka (macOS 26.7), plain
+ driver, EmulateModeset: a virtual main display removed under a
+ fullscreen popup, the remaining display primary at 0,0 2 of 2; the
+ virtual display's own mode changed 2560x1440 to 2560x1368, Wine reported
+ 2560x1368 2 of 2 (without the size rule 2560x1440, 2 of 2); White Wolf
+ at 800x600 on the removed display, the remaining display primary at 0,0
+ 1 of 1. 2026-12-02: Second Chance on kiya (notched MacBook, host mode),
+ a virtual main display removed under a fullscreen game: no 945/982
+ scaling in 5 of 5 games (Old Clock, White Wolf, Bioscopia, Webmaster,
+ Iji; 1 run each); not yet in a release build
+
+diff --git a/dlls/win32u/sysparams.c b/dlls/win32u/sysparams.c
+--- a/dlls/win32u/sysparams.c
++++ b/dlls/win32u/sysparams.c
+@@ -2239,8 +2239,38 @@
+     }
+     else
+     {
++        DEVMODEW old_physical, saved;
++
+         if (!read_source_mode( source->key, ENUM_CURRENT_SETTINGS, &virtual ) || is_detached_mode( &virtual ))
+             virtual = physical;
++        else if (read_source_mode( source->key, WINE_ENUM_PHYSICAL_SETTINGS, &old_physical ))
++        {
++            /* the host changed the display (another one was added, removed or
++             * rearranged, or its size changed): a saved mode that is still the
++             * old physical size follows it, others take its new position */
++            BOOL resized = old_physical.dmPelsWidth != physical.dmPelsWidth ||
++                           old_physical.dmPelsHeight != physical.dmPelsHeight;
++            BOOL moved = (old_physical.dmFields & physical.dmFields & DM_POSITION) &&
++                         (old_physical.dmPosition.x != physical.dmPosition.x ||
++                          old_physical.dmPosition.y != physical.dmPosition.y);
++
++            if (resized && virtual.dmPelsWidth == old_physical.dmPelsWidth &&
++                virtual.dmPelsHeight == old_physical.dmPelsHeight)
++                virtual = physical;
++            else if (moved)
++                virtual.dmPosition = physical.dmPosition;
++
++            if ((resized || moved) && read_source_mode( source->key, ENUM_REGISTRY_SETTINGS, &saved ) &&
++                !is_detached_mode( &saved ))
++            {
++                if (resized && saved.dmPelsWidth == old_physical.dmPelsWidth &&
++                    saved.dmPelsHeight == old_physical.dmPelsHeight)
++                    saved = physical;
++                else
++                    saved.dmPosition = physical.dmPosition;
++                write_source_mode( source->key, ENUM_REGISTRY_SETTINGS, &saved );
++            }
++        }
+ 
+         if ((virtual_modes = get_virtual_modes( current, &physical, host_modes, host_modes_count, &virtual_count )))
+         {

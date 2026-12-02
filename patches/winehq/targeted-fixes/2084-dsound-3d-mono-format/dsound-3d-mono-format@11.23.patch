@@ -1,0 +1,60 @@
+SPDX-License-Identifier: LGPL-2.1-or-later
+Summary: Set up a 3D sound buffer's format on a mono output
+Category: system
+Kind: fix
+Origin: wine-mac-builds
+Upstream: candidate; WineHQ master still returns early (checked
+ 2026-12-02)
+Why: On a mono output device, DSOUND_Calc3DBuffer returned before it set
+ the buffer's frequency and called DSOUND_RecalcFormat, and a 3D buffer's
+ creation relies on it for both. So the buffer had no frequency, channel
+ map or input delay, and its input tail was allocated with no room. Mixing
+ it fails an assertion (no channel map); after anything recalculates its
+ format (SetMode(DS3DMODE_DISABLE), a stereo-to-mono device change), the
+ mixer copies its input delay (788 samples at 16 kHz) into that empty
+ tail and corrupts the heap. Calculate the format, with the Doppler shift,
+ before the mono shortcut, as on other devices; a mono device still gets
+ no panning.
+Programs: Nancy Drew: The Secret of Shadow Ranch (disc and Steam),
+ Blackmoor, Old Clock, Blue Moon: each crashed about 2 s in with a
+ Bluetooth headset in call mode (1 channel, 16 kHz) as the default output
+ (the mixer faulting on a NULL buffer: DSOUND.dll+0xdde4)
+Seen on: macOS 15.6.1 (M2 Pro, Second Chance, macfixes 11.22 build1,
+ 2026-12-01)
+Status: 11.23: 2026-12-02: quick20261202T082715 (meeka, macOS 26.7.2, M1
+ Max), output faked as mono 16 kHz: dsound-3d-mono passed 3 of 3 (failed 3
+ of 3 on macfixes 11.22); dsound's ds3d, dsound and duplex tests pass with
+ the faked mono output and the real one. Not yet tried with the games
+
+diff --git a/dlls/dsound/sound3d.c b/dlls/dsound/sound3d.c
+index 554d1de..b7ec1a6 100644
+--- a/dlls/dsound/sound3d.c
++++ b/dlls/dsound/sound3d.c
+@@ -277,12 +277,6 @@ void DSOUND_Calc3DBuffer(IDirectSoundBufferImpl *dsb)
+ 
+ 	ingain = pow(2.0, dsb->volpan.lVolume / 600.0) * 0xffff;
+ 
+-	if (dsb->device->pwfx->nChannels == 1)
+-	{
+-		dsb->volpan.dwTotalAmpFactor[0] = ingain;
+-		return;
+-	}
+-	
+ 	/* panning */
+ 	if (vDistance.x == 0.0f && vDistance.y == 0.0f && vDistance.z == 0.0f)
+ 		flAngle = 0.0;
+@@ -331,6 +325,14 @@ void DSOUND_Calc3DBuffer(IDirectSoundBufferImpl *dsb)
+ 
+ 	DSOUND_RecalcFormat(dsb);
+ 
++	/* No panning on a mono device. Its format still has to be calculated
++	 * above: the buffer is mixed with it, and its input tail sized by it. */
++	if (dsb->device->pwfx->nChannels == 1)
++	{
++		dsb->volpan.dwTotalAmpFactor[0] = ingain;
++		return;
++	}
++
+ 	for (i = 0; i < dsb->device->pwfx->nChannels; i++)
+ 		dsb->volpan.dwTotalAmpFactor[i] = 0;
+ 

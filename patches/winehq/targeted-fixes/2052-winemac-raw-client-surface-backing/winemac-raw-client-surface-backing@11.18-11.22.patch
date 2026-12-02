@@ -3,8 +3,9 @@ Summary: Fix a zoomed or cropped OpenGL picture after a program changes the disp
 Category: graphics
 Kind: fix
 Origin: wine-mac-builds
-Upstream: candidate (draft in .local/bug-reports/). WineHQ master still
- uses virtual_rect here (checked 2026-11-25).
+Upstream: yes (b1090a3e, Wine 11.23); the same change: "winemac: Use the
+ monitor rect as backing size when emulating display modes"
+Needed until: 11.23 (WineHQ b1090a3e)
 Why: With EmulateModeset on, win32u creates each window's GL client surface
  "raw" and renders into a framebuffer surface (an FBO of the emulated,
  virtual size) that it blits to the client surface at the monitor's real

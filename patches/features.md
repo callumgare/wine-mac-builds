@@ -20,4 +20,5 @@ Summary: Apple's D3DMetal (Game Porting Toolkit), supplied by the user, as the D
 
 ## embedding
 Summary: an app that embeds Wine shows a program's windows in its own, with input sent back, and can load helper code into the Mac driver and keep helper programs out of the Dock and off fullscreen games
+- 11.23: ported to 11.23's focus rework; not yet built or tested (2026-12-02).
 - 11.22: works: Second Chance's integration tests passed with games' windows hosted, in host8 (2026-11-22) and in host16, which added host displays (confirmed on a 14" MacBook Pro). Metal and Vulkan renderers (DXVK, vkd3d, D3DMetal) show nothing in the host. The 2026-11-26 review fixes aren't in a build yet.
