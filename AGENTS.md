@@ -89,6 +89,19 @@ projects.
   Settings, Privacy & Security) is exempt from Gatekeeper, so run the
   check that matters, a downloaded and quarantined archive, as a user
   without that.
+- `build/wine-arm64.provisionprofile` is for ARM64 builds, which we don't
+  make yet. From 11.23, WineHQ wraps the ARM64 loader in `wine.app` and
+  signs it with `com.apple.developer.cross-architecture-support`, a
+  restricted entitlement that needs a provisioning profile
+  (`PROVISIONING_PROFILE` in configure). This profile is a Developer ID
+  profile for App ID `au.gare.callum.wine`, and grants that entitlement.
+  It isn't secret: every ARM64 build ships a copy as
+  `wine.app/Contents/embedded.provisionprofile`. `wine.app` must be signed
+  with identifier `au.gare.callum.wine` and the certificate the profile
+  names, which expires 2027-12-30; a renewed certificate needs a new
+  profile. Read it with `security cms -D -i <file>`. Without the profile,
+  macOS kills a program that has the entitlement as it launches (exit
+  137; meeka, macOS 26.7.2, 2026-12-02).
 
 ## Fixing a bug
 
