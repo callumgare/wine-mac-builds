@@ -339,5 +339,9 @@ PY
     trap - EXIT
     [[ -s $status ]] || { warn "$label didn't finish within $limit seconds (log: $out)"; return 124; }
     rc="$(cat "$status")"
+    # The log was streamed to this shell's output already. Keep it only for
+    # a failed job: left behind, a full build's added about 14 MB each time.
+    rm -f "$job" "$status"
+    if [[ $rc == 0 ]]; then rm -f "$out"; else warn "$label failed (exit $rc; log: $out)"; fi
     return "$rc"
 }
