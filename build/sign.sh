@@ -1,7 +1,7 @@
 #!/bin/bash
 # SPDX-License-Identifier: LGPL-2.1-or-later
 #
-# sign.sh <tree>: sign every Mach-O file in a packaged build.
+# sign.sh <tree> <Wine version>: sign every Mach-O file in a packaged build.
 #
 # With a Developer ID (WMB_SIGN_IDENTITY; sign_identity in lib.sh), each
 # file gets that signature, the hardened runtime and a secure timestamp, as
@@ -17,16 +17,26 @@
 # Each file's identifier is fixed, so macOS's privacy answers (keyed by
 # identifier and team) carry from one build to the next: ID_PREFIX plus the
 # file's path in the build with / as ., or for GStreamer's files, .gstreamer.
-# plus the path inside Versions/<version>.
+# plus the path inside Versions/<version>. ID_PREFIX is
+# au.gare.callum.wine-mac-builds from Wine 11.23 on, and
+# io.github.callumgare.wine-mac-builds before, so rebuilds of older versions
+# keep their identifiers. It leaves the Wine version out on purpose: a new
+# identifier asks every privacy question again.
 #
 # The signature is the only part of a file this changes. tools/same-code
 # compares builds with it left out.
 
 source "$(dirname "$0")/lib.sh"
 
-[[ $# -eq 1 && -d $1 ]] || die "usage: sign.sh <tree>"
+[[ $# -eq 2 && -d $1 ]] || die "usage: sign.sh <tree> <Wine version>"
 T="$(cd "$1" && pwd)"
-ID_PREFIX="io.github.callumgare.wine-mac-builds"
+major="${2%%.*}"; minor="${2#*.}"; minor="${minor%%[!0-9]*}"   # 11.0-rc1: 11, 0
+[[ $major =~ ^[0-9]+$ && $minor =~ ^[0-9]+$ ]] || die "sign.sh: bad Wine version: $2"
+if (( major > 11 || (major == 11 && minor >= 23) )); then
+    ID_PREFIX="au.gare.callum.wine-mac-builds"
+else
+    ID_PREFIX="io.github.callumgare.wine-mac-builds"
+fi
 ENTITLED=(bin/wine bin/wineserver lib/wine/x86_64-unix/wine
           lib/GStreamer.framework/Versions/1.0/libexec/gstreamer-1.0/gst-plugin-scanner)
 identity="$(sign_identity)"

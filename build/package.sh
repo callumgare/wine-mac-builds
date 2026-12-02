@@ -274,7 +274,7 @@ group_end
 
 # --- Sign ----------------------------------------------------------------------
 # Developer ID with WMB_SIGN_IDENTITY set (CI's release builds), else ad hoc.
-"$WMB_ROOT/build/sign.sh" "$T"
+"$WMB_ROOT/build/sign.sh" "$T" "$VERSION"
 
 # --- Checks --------------------------------------------------------------------
 # Nothing may point into the toolchain or the build machine.

@@ -301,7 +301,7 @@ projects.
   `sample` still read them (shown on meeka, 2026-11-30, signed 11.22
   wineserver). To debug, use a quick or VM build (ad hoc, no hardened
   runtime), or re-sign a copy of the release ad hoc:
-  `WMB_SIGN_IDENTITY= build/sign.sh <copy>`.
+  `WMB_SIGN_IDENTITY= build/sign.sh <copy> <Wine version>`.
 - `lldb` attaches to Rosetta-translated Wine processes and shows x86
   registers. `sample` shows only native frames.
 - "Exception c0000005 in system thread at <addr>" is a crash in a macOS
