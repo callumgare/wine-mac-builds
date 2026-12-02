@@ -20,6 +20,17 @@ Why: With EmulateModeset, win32u accepts only the modes it lists for a
  virtual-to-raw mapping scales it to fit, below 1 included.
  EnumDisplaySettings is unchanged. A program's own mode changes don't
  add to the list: the host's displays stay the same.
+ From 11.23, when the host removes the primary display (seen as fewer
+ displays and a different primary mode: win32u knows sources by index, not
+ by display), the new primary display is switched to the removed one's
+ mode at once (in the process
+ that handles the host's display changes, as a mode change broadcast to
+ every window), so a fullscreen program's picture is scaled straight away.
+ Waiting for the program to ask for its mode again left the picture
+ cropped until then (Secrets Can Kill in Second Chance's host: until its
+ first switch away and back). The foreground program is handed to the
+ display settings restorer, so its exit restores the saved modes. Wanted
+ by Second Chance's user (2026-12-02), though Windows wouldn't do it.
 Programs: Secrets Can Kill Remastered (Second Chance, 2026-12-02): quit at
  its Reset after the display it was on was unplugged (plain driver), or at
  the first switch away and back (host mode).
@@ -31,8 +42,15 @@ Uncertain: Kept modes are shared by all displays, not tied to the one
  size larger than one of them may overlap in the virtual layout.
 Related: win32u-emulated-mode-follows-display, win32u-registry-open-link
 No test: needs a display to be added or removed while Wine runs
-Status: 11.23: 2026-12-02: the 11.22 copy (never released), unchanged; not
- built yet
+Status: 11.23: 2026-12-03: quick20261202T125837 (meeka, macOS 26.7.2),
+ plain driver, a fullscreen D3D9 program on a virtual 2560x1440 main
+ display, removed with the Dell at 1920x1080: Wine reported 2560x1440 on
+ the Dell before the program did anything, 3 of 3, and 1920x1080 again
+ after it exited, 3 of 3; regression suite 54 passed, 2 skipped. Not yet
+ seen: host mode, the scaled picture. The 11.22 copy in Second Chance's
+ runs (quick20261202T054214, host mode): Secrets Can Kill went on with
+ its picture scaled after the unplug and two switches away and back, on
+ kiya (1512x945) and meeka (1920x1080)
  11.22: 2026-12-02: local quick build on meeka (macOS 26.7), plain
  driver, EmulateModeset, a virtual 2560x1440 main display removed with the
  other display at 1920x1080: ChangeDisplaySettingsEx(2560x1440) afterwards
@@ -45,11 +63,10 @@ Status: 11.23: 2026-12-02: the 11.22 copy (never released), unchanged; not
 diff --git a/dlls/win32u/sysparams.c b/dlls/win32u/sysparams.c
 --- a/dlls/win32u/sysparams.c
 +++ b/dlls/win32u/sysparams.c
-@@ -542,8 +542,154 @@
-     if (!query_reg_ascii_value( hkey, key, value, sizeof(value_buf) )) return FALSE;
+@@ -540,7 +540,237 @@
      memcpy( &mode->dmFields, value->Data, offsetof(DEVMODEW, dmICMMethod) - offsetof(DEVMODEW, dmFields) );
      return TRUE;
-+}
+ }
 +
 +/* With EmulateModeset, the modes the displays had just before the host
 + * changed them (a display added, removed, moved or resized under a running
@@ -58,13 +75,20 @@ diff --git a/dlls/win32u/sysparams.c b/dlls/win32u/sysparams.c
 + * listed for the display now. */
 +static const char kept_modes_keyA[] = "\\Registry\\Machine\\System\\CurrentControlSet\\Control\\WineKeptDisplayModes";
 +#define MAX_KEPT_MODES 8
-+
+ 
 +struct display_snapshot
 +{
 +    UINT count;
 +    DEVMODEW current[MAX_KEPT_MODES];
 +    DEVMODEW physical[MAX_KEPT_MODES];
++    BOOL has_primary;
++    DEVMODEW primary;             /* the primary display's mode */
 +};
++
++/* a kept mode to switch the new primary display to, once display_lock is
++ * released (display_mode_changed); only in the process that handles the
++ * host's display changes. display_lock guards it. */
++static DEVMODEW pending_kept_mode;
 +
 +static UINT read_kept_modes( DEVMODEW *modes )
 +{
@@ -121,6 +145,7 @@ diff --git a/dlls/win32u/sysparams.c b/dlls/win32u/sysparams.c
 +    HKEY hkey;
 +
 +    snapshot->count = 0;
++    snapshot->has_primary = FALSE;
 +    if (!emulate_modeset) return;
 +
 +    LIST_FOR_EACH_ENTRY( source, &sources, struct source, entry )
@@ -134,10 +159,85 @@ diff --git a/dlls/win32u/sysparams.c b/dlls/win32u/sysparams.c
 +        ok = read_source_mode( hkey, ENUM_CURRENT_SETTINGS, current ) &&
 +             read_source_mode( hkey, WINE_ENUM_PHYSICAL_SETTINGS, physical );
 +        NtClose( hkey );
-+        if (ok && !is_detached_mode( current )) snapshot->count++;
++        if (!ok || is_detached_mode( current )) continue;
++        if (source->state_flags & DISPLAY_DEVICE_PRIMARY_DEVICE)
++        {
++            snapshot->has_primary = TRUE;
++            snapshot->primary = *current;
++        }
++        snapshot->count++;
 +    }
- }
- 
++}
++
++/* display_lock must be held. When the host removes a display and the
++ * primary display's mode changes with it (the primary display was the one
++ * removed), the new primary display takes the mode the old one had, scaled
++ * to fit, so a fullscreen program goes on drawing in its mode and its
++ * picture is scaled at once. A program that asks for that mode again gets
++ * it anyway (the mode is kept); waiting for it to ask leaves its picture
++ * cropped until then. Sources are known by index, not by display, so a
++ * removal is seen as fewer displays. */
++static void switch_to_kept_mode( const struct display_snapshot *snapshot )
++{
++    struct source *source, *primary = NULL;
++    UINT count = 0;
++
++    if (!snapshot->has_primary) return;
++    LIST_FOR_EACH_ENTRY( source, &sources, struct source, entry )
++    {
++        if (!(source->state_flags & DISPLAY_DEVICE_ATTACHED_TO_DESKTOP) || is_detached_mode( &source->current )) continue;
++        if (source->state_flags & DISPLAY_DEVICE_PRIMARY_DEVICE) primary = source;
++        count++;
++    }
++    TRACE( "%u displays, were %u; primary %s, was %s\n", count, snapshot->count,
++           primary ? debugstr_devmodew( &primary->current ) : "none", debugstr_devmodew( &snapshot->primary ) );
++    if (!primary || count >= snapshot->count) return;
++    if (primary->current.dmPelsWidth == snapshot->primary.dmPelsWidth &&
++        primary->current.dmPelsHeight == snapshot->primary.dmPelsHeight)
++        return;
++
++    TRACE( "primary display removed: switching to %s\n", debugstr_devmodew( &snapshot->primary ) );
++    pending_kept_mode = snapshot->primary;
++}
++
++/* the switch switch_to_kept_mode decided on, outside display_lock. The
++ * foreground program is told to the display settings restorer, as if it had
++ * set the mode with CDS_FULLSCREEN, so its exit restores the saved modes. */
++static BOOL apply_pending_kept_mode(void)
++{
++    static const WCHAR restorerW[] = {'_','_','w','i','n','e','_','d','i','s','p','l','a','y','_',
++                                      's','e','t','t','i','n','g','s','_','r','e','s','t','o','r','e','r',0};
++    UNICODE_STRING restorer_str = RTL_CONSTANT_STRING( restorerW );
++    DEVMODEW mode = {.dmSize = sizeof(DEVMODEW)};
++    HWND restorer_window, foreground;
++    DWORD pid = 0;
++
++    pthread_mutex_lock( &display_lock );
++    if (pending_kept_mode.dmSize)
++    {
++        mode.dmFields = DM_PELSWIDTH | DM_PELSHEIGHT | DM_BITSPERPEL;
++        mode.dmPelsWidth = pending_kept_mode.dmPelsWidth;
++        mode.dmPelsHeight = pending_kept_mode.dmPelsHeight;
++        mode.dmBitsPerPel = pending_kept_mode.dmBitsPerPel;
++        if (pending_kept_mode.dmFields & DM_DISPLAYORIENTATION)
++        {
++            mode.dmFields |= DM_DISPLAYORIENTATION;
++            mode.dmDisplayOrientation = pending_kept_mode.dmDisplayOrientation;
++        }
++        memset( &pending_kept_mode, 0, sizeof(pending_kept_mode) );
++    }
++    pthread_mutex_unlock( &display_lock );
++    if (!mode.dmFields) return FALSE;
++
++    if ((foreground = NtUserGetForegroundWindow())) NtUserGetWindowThread( foreground, &pid );
++    if (NtUserChangeDisplaySettings( NULL, &mode, NULL, 0, NULL )) return FALSE;
++    if (pid && pid != GetCurrentProcessId() &&
++        (restorer_window = NtUserFindWindowEx( NULL, NULL, &restorer_str, NULL, 0 )) &&
++        NtUserGetWindowThread( restorer_window, NULL ) != GetCurrentThreadId())
++        send_message( restorer_window, WM_USER + 0, 0, pid );
++    return TRUE;
++}
++
 +/* display_lock must be held: keep the snapshot's modes if the host changed its displays */
 +static void keep_modes_if_host_changed( const struct display_snapshot *snapshot )
 +{
@@ -164,6 +264,7 @@ diff --git a/dlls/win32u/sysparams.c b/dlls/win32u/sysparams.c
 +
 +    if (&source->entry == &sources && count == snapshot->count) return; /* the same displays */
 +    keep_modes( snapshot );
++    switch_to_kept_mode( snapshot );
 +}
 +
 +/* a kept mode the program asks for: accepted as it is, scaled to fit the display */
@@ -200,7 +301,7 @@ diff --git a/dlls/win32u/sysparams.c b/dlls/win32u/sysparams.c
  static BOOL source_get_registry_settings( const struct source *source, DEVMODEW *mode )
  {
      BOOL ret = FALSE;
-@@ -2943,6 +3089,9 @@
+@@ -2970,6 +3200,9 @@
      if (!force && !update_display_cache_from_registry( serial )) force = TRUE;
      if (force)
      {
@@ -210,7 +311,7 @@ diff --git a/dlls/win32u/sysparams.c b/dlls/win32u/sysparams.c
          if (!get_vulkan_gpus( &ctx.vulkan_gpus )) WARN( "Failed to find any Vulkan GPU\n" );
          if (!get_opengl_gpus( &ctx.opengl_gpus )) WARN( "Failed to find any OpenGL GPU\n" );
          if (!(status = update_display_devices( &ctx ))) commit_display_devices( &ctx );
-@@ -2950,6 +3099,7 @@
+@@ -2977,6 +3210,7 @@
          release_display_manager_ctx( &ctx );
  
          ret = update_display_cache_from_registry( serial );
@@ -218,7 +319,7 @@ diff --git a/dlls/win32u/sysparams.c b/dlls/win32u/sysparams.c
      }
  
      if (!ret)
-@@ -4215,7 +4365,7 @@
+@@ -4233,7 +4467,7 @@
          full_mode->dmPosition = position;
      }
  
@@ -227,3 +328,13 @@ diff --git a/dlls/win32u/sysparams.c b/dlls/win32u/sysparams.c
  }
  
  static DEVMODEW *get_display_settings( struct source *target, const DEVMODEW *devmode )
+@@ -4492,6 +4726,9 @@
+         ERR( "Failed to update display cache after mode change.\n" );
+         return;
+     }
++    /* the host removed the primary display: its mode is applied, and
++     * broadcast, as a program's mode change is */
++    if (!broadcast && apply_pending_kept_mode()) return;
+     if (!get_primary_source_mode( &current_mode ))
+     {
+         ERR( "Failed to get primary source current display settings.\n" );
