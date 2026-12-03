@@ -260,7 +260,10 @@ for cj in sorted((W / "components").glob("*/component.json")):
                        "from": "built from source with the build (build/components.sh)",
                        "homepage": c["homepage"], "source": c["source"],
                        "parts": c["submodules_in_files"], "installed": c["files"],
-                       "patches": c["patches"]})
+                       "patches": c["patches"],
+                       # Tools outside the toolchain whose output is in its files
+                       # (DXMT: Xcode's Metal compiler).
+                       **({"built_with": c["tools"]} if c.get("tools") else {})})
 
 # What package.sh put in: on arm64, Mono's arm64 package and no Gecko.
 if ARCH == "arm64":

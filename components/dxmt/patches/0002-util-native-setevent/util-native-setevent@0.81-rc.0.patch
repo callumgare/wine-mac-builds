@@ -1,0 +1,39 @@
+SPDX-License-Identifier: LGPL-2.1-or-later
+Summary: Give the native build a SetEvent stub
+Origin: dxmt
+  Commit: 0060b56d03e841f345dd6c261342b43a8cf8ad4a
+  Authors: Evan Tang
+Upstream: yes (DXMT main, after v0.81-rc.0)
+Needed until: the first DXMT release after v0.81-rc.0
+Why: The previous patch calls SetEvent, which DXMT's native (non-Wine)
+ build doesn't have. This build is the Wine one, so it changes nothing
+ here; kept so the tree matches DXMT's main at 0060b56, which was tested.
+
+diff --git a/src/dxgi/dxgi_adapter.cpp b/src/dxgi/dxgi_adapter.cpp
+index a3d2f00..bdc91da 100644
+--- a/src/dxgi/dxgi_adapter.cpp
++++ b/src/dxgi/dxgi_adapter.cpp
+@@ -2,6 +2,7 @@
+ #include "com/com_pointer.hpp"
+ #include "dxgi_options.hpp"
+ #include "util_string.hpp"
++#include "util_win32_compat.h"
+ #include "log/log.hpp"
+ #include "wsi_monitor.hpp"
+ #include "dxgi_interfaces.h"
+diff --git a/src/util/util_win32_compat.h b/src/util/util_win32_compat.h
+index e4a556a..87c8505 100644
+--- a/src/util/util_win32_compat.h
++++ b/src/util/util_win32_compat.h
+@@ -82,6 +82,11 @@ inline BOOL ReleaseSemaphore(HANDLE hSemaphore,
+   return FALSE;
+ }
+ 
++inline BOOL SetEvent(HANDLE hEvent) {
++  dxmt::Logger::warn("SetEvent not implemented.");
++  return FALSE;
++}
++
+ inline BOOL CloseHandle(HANDLE hObject) {
+   dxmt::Logger::warn("CloseHandle not implemented.");
+   return FALSE;

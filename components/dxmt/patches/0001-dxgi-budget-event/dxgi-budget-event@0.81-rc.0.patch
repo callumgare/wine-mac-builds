@@ -1,0 +1,30 @@
+SPDX-License-Identifier: LGPL-2.1-or-later
+Summary: Signal a memory budget event as soon as it's registered
+Origin: dxmt
+  Commit: 41cb137d0457f50c416532d3f93d89717af961a8
+  Authors: Evan Tang
+Upstream: yes (DXMT main, after v0.81-rc.0)
+Needed until: the first DXMT release after v0.81-rc.0
+Why: Some games wait on the event they register with
+ RegisterVideoMemoryBudgetChangeNotificationEvent, and expect it to be set
+ once registered, as Windows does.
+
+diff --git a/src/dxgi/dxgi_adapter.cpp b/src/dxgi/dxgi_adapter.cpp
+index abccc65..a3d2f00 100644
+--- a/src/dxgi/dxgi_adapter.cpp
++++ b/src/dxgi/dxgi_adapter.cpp
+@@ -269,6 +269,7 @@ public:
+   HRESULT STDMETHODCALLTYPE RegisterVideoMemoryBudgetChangeNotificationEvent(
+       HANDLE event, DWORD *cookie) override {
+     *cookie = 0;
++    SetEvent(event);
+     return S_OK;
+   }
+ 
+@@ -294,4 +295,4 @@ Com<IMTLDXGIAdapter> CreateAdapter(WMT::Device Device,
+       new MTLDXGIAdapter(Device, pFactory, config));
+ }
+ 
+-} // namespace dxmt
+\ No newline at end of file
++} // namespace dxmt

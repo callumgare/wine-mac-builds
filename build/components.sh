@@ -119,6 +119,100 @@ build_fex() {
     sort -u "$TMPDIR/fex-submodules" > "$out/submodules-used.txt"
 }
 
+# --- DXMT ---------------------------------------------------------------------
+# As DXMT's own release jobs build it for arm64, against this build's Wine
+# tree (its import libraries, winebuild, ntdll.so and winemac.so), with
+# llvm-mingw and the toolchain's LLVM for DXMT: one meson build for the
+# ARM64X DLLs, which also builds the Unix half, winemetal.so, natively;
+# one for the i386 DLLs (DXMT's CI uses GCC for those; llvm-mingw builds
+# them too). Installed into lib/dxmt/, which Wine loads only when
+# WINEDLLPATH_DXMT names it (macfixes' winemetal-stub and the placeholder
+# DLLs let it load from there).
+build_dxmt() {
+    local version="$1" t b cross native prefix fam marm
+    local llvm="$TC/libexec/llvm-dxmt"
+    [[ $WMB_ARCH == arm64 ]] || die "dxmt is built for arm64 builds only (x86_64 builds: not yet)"
+    [[ -f "$llvm/lib/libLLVMCore.a" ]] || die "dxmt: toolchain $TOOLCHAIN has no LLVM for DXMT ($llvm)"
+    xcrun --find metal >/dev/null 2>&1 && xcrun metal --version >/dev/null 2>&1 ||
+        die "dxmt: Xcode's Metal Toolchain isn't installed (xcodebuild -downloadComponent MetalToolchain)"
+    S="$CW/dxmt-$version"
+    fetch_component dxmt "$version" "$S"
+    local map="/wmb/components/dxmt-$version"
+    local dest="$INSTALL/lib/dxmt"
+    rm -rf "$dest"
+    export MACOSX_DEPLOYMENT_TARGET="$DEPLOYMENT_TARGET"
+    # The Mac side: Xcode's clang, as for Wine's own Unix side.
+    native="$TMPDIR/dxmt-native.txt"
+    cat > "$native" <<EOF
+[binaries]
+c = '/usr/bin/clang'
+cpp = '/usr/bin/clang++'
+objc = '/usr/bin/clang'
+strip = '/usr/bin/strip'
+
+[built-in options]
+c_args = ['-ffile-prefix-map=$S=$map']
+cpp_args = ['-ffile-prefix-map=$S=$map']
+EOF
+    for t in arm64x i386; do
+        case $t in
+            arm64x) prefix=arm64ec-w64-mingw32; fam=aarch64; marm="'-marm64x', " ;;
+            i386) prefix=i686-w64-mingw32; fam=x86; marm="" ;;
+        esac
+        b="$CW/dxmt-$version-build-$t"
+        rm -rf "$b"
+        cross="$TMPDIR/dxmt-$t.txt"
+        cat > "$cross" <<EOF
+[binaries]
+c = '$prefix-clang'
+cpp = '$prefix-clang++'
+ar = '$prefix-ar'
+strip = '$prefix-strip'
+windres = '$prefix-windres'
+
+[properties]
+needs_exe_wrapper = true
+
+[built-in options]
+c_args = [$marm'-ffile-prefix-map=$S=$map', '-ffile-prefix-map=$b=$map/build']
+cpp_args = [$marm'-ffile-prefix-map=$S=$map', '-ffile-prefix-map=$b=$map/build']
+c_link_args = [${marm%, }]
+cpp_link_args = [${marm%, }]
+
+[host_machine]
+system = 'windows'
+cpu_family = '$fam'
+cpu = '$fam'
+endian = 'little'
+EOF
+        log "dxmt: $t"
+        meson setup --cross-file "$cross" --native-file "$native" \
+            -Dwine_build_path="$BUILD_SRC" -Dnative_llvm_path="$llvm" \
+            -Denable_nvapi=true -Denable_nvngx=true \
+            --buildtype release --prefix "$dest" "$b" "$S" \
+            > "$CW/dxmt-$version-setup-$t.log" 2>&1 ||
+            { tail -30 "$CW/dxmt-$version-setup-$t.log" >&2; die "dxmt: meson setup failed ($CW/dxmt-$version-setup-$t.log)"; }
+        { meson compile -C "$b" && meson install -C "$b" --no-rebuild; } > "$CW/dxmt-$version-build-$t.log" 2>&1 ||
+            { tail -30 "$CW/dxmt-$version-build-$t.log" >&2; die "dxmt: build failed ($CW/dxmt-$version-build-$t.log)"; }
+    done
+    # Import libraries aren't shipped (Wine's aren't either).
+    find "$dest" -name '*.a' -delete
+    (cd "$INSTALL" && find lib/dxmt -type f | sort) >> "$out/files.txt"
+    ! grep -rqF "$CW" "$dest" || die "dxmt: lib/dxmt contains the build path $CW"
+    # Licences: DXMT's own, nvapi's (nvapi64.dll is built from its headers),
+    # and LLVM's, which winemetal.so links.
+    mkdir -p "$out/licenses/nvapi" "$out/licenses/LLVM"
+    cp "$S/LICENSE" "$S/COPYING.LIB" "$out/licenses/"
+    cp "$S/external/nvapi/License.txt" "$out/licenses/nvapi/" 2>/dev/null ||
+        cp "$S"/external/nvapi/LICENSE* "$out/licenses/nvapi/" ||
+        die "dxmt: no licence file in external/nvapi"
+    cp "$llvm/LICENSE.TXT" "$out/licenses/LLVM/" || die "dxmt: the toolchain's LLVM for DXMT has no LICENSE.TXT"
+    echo "external/nvapi" > "$out/submodules-used.txt"
+    # The Metal compiler turns DXMT's .metal files into the bytes in its
+    # DLLs: record which (Xcode's Metal Toolchain, outside the toolchain).
+    xcrun metal --version 2>&1 | head -1 > "$out/tools.txt"
+}
+
 # --- Each component -----------------------------------------------------------
 for entry in "${BUNDLE[@]}"; do
     name="${entry%%:*}"; version="${entry#*:}"
@@ -137,6 +231,7 @@ for entry in "${BUNDLE[@]}"; do
     out="$W/components/$name"; mkdir -p "$out"; : > "$out/files.txt"
     case "$name" in
         fex) [[ $WMB_ARCH == arm64 ]] || die "fex is for arm64 builds"; build_fex "$version" ;;
+        dxmt) build_dxmt "$version" ;;
         *) die "build/components.sh doesn't know how to build $name" ;;
     esac
     # What manifest.py puts in BUILD-INFO.json.
@@ -159,6 +254,7 @@ json.dump({
                "submodules": subs, "archive": f"{name}-{e['COMPONENT_VERSION']}-src.tar.xz"},
     "submodules_in_files": used,
     "files": (out / "files.txt").read_text().split(),
+    "tools": (out / "tools.txt").read_text().splitlines() if (out / "tools.txt").exists() else [],
     "patches": patches,
 }, open(out / "component.json", "w"), indent=2)
 PY

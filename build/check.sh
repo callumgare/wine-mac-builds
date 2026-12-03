@@ -63,13 +63,18 @@ ARM64EC_ONLY="dpnsvr.exe hh.exe iexplore.exe vcruntime140_1.dll xtajit64.dll lib
 
 # Machine type and debug sections, from each PE's headers (Python: no
 # objdump on a stock Mac).
-/usr/bin/python3 -I - "$T/lib/wine" "$WINE_ARCH" "$ARM64EC_ONLY" > "$WMB_WORK_DIR/pe-check.txt" <<'PY' || fail "PE check failed to run"
+# Bundled components' DLLs (lib/dxmt) are checked the same way.
+extra_pe=(); [[ ! -d "$T/lib/dxmt" ]] || extra_pe=("$T/lib/dxmt")
+/usr/bin/python3 -I - "$T/lib/wine" "$WINE_ARCH" "$ARM64EC_ONLY" ${extra_pe[@]+"${extra_pe[@]}"} > "$WMB_WORK_DIR/pe-check.txt" <<'PY' || fail "PE check failed to run"
 import os, struct, sys
 root, wine_arch, arm64ec_only = sys.argv[1], sys.argv[2], set(sys.argv[3].split())
 want = {"i386-windows": 0x14c, "x86_64-windows": 0x8664, "aarch64-windows": 0xaa64}
 want = {a: m for a, m in want.items() if a in ("i386-windows", f"{wine_arch}-windows")}
-for arch, machine in want.items():
-    d = os.path.join(root, arch)
+# lib/wine must have each folder; a component's (lib/dxmt) only those it has.
+dirs = [(os.path.join(root, a), a, m) for a, m in want.items()]
+dirs += [(os.path.join(r, a), f"{os.path.basename(r)}/{a}", m) for r in sys.argv[4:]
+         for a, m in want.items() if os.path.isdir(os.path.join(r, a))]
+for d, arch, machine in dirs:
     for name in sorted(os.listdir(d)):
         p = os.path.join(d, name)
         with open(p, "rb") as f:
@@ -80,7 +85,7 @@ for arch, machine in want.items():
         if head[off:off + 4] != b"PE\0\0":
             continue                      # 16-bit modules
         m, nsec = struct.unpack_from("<HH", head, off + 4)
-        if arch == "aarch64-windows" and name in arm64ec_only:
+        if arch.endswith("aarch64-windows") and name in arm64ec_only:
             if m != 0x8664:
                 print(f"{arch}/{name}: machine {m:#x}, expected 0x8664 (ARM64EC)")
         elif m != machine:
@@ -184,7 +189,9 @@ leak_pat=(-e "/Users/admin/work" -e "$WMB_WORK_DIR/" -e "$WMB_TOOLCHAINS_DIR/")
 # Known, fixed in the next toolchain: FreeType 2.14 built
 # with HarfBuzz loaded at run time, from the toolchain's path.
 KNOWN_LIB_LEAKS="lib/libfreetype.6.dylib:$WMB_TOOLCHAINS_DIR/20261111/lib/libharfbuzz.0.dylib"
-leaks="$(cd "$T" && grep -r -l -a -F "${leak_pat[@]}" bin lib/wine share/wine 2>/dev/null || true)"
+# Components built with the build (lib/dxmt) are held to the same rule.
+leak_dirs=(bin lib/wine share/wine); [[ ! -d "$T/lib/dxmt" ]] || leak_dirs+=(lib/dxmt)
+leaks="$(cd "$T" && grep -r -l -a -F "${leak_pat[@]}" "${leak_dirs[@]}" 2>/dev/null || true)"
 if [[ -n "$leaks" ]]; then
     for f in $(head -5 <<<"$leaks"); do
         echo "  $f: $(strings -a "$T/$f" | grep -F "${leak_pat[@]}" | head -1)" >&2
