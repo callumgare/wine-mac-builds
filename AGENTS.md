@@ -54,7 +54,7 @@ projects.
   `build/patches.py` lists the copies a build applies. Refer to patches by
   name (`ntdll-rosetta-mxcsr`), not by number.
 - `components/`: software a flavour bundles and builds from source with
-  Wine (FEX on arm64), listed per platform and version in the flavour file
+  Wine (FEX and DXMT on arm64), listed per platform and version in the flavour file
   (`BUNDLE_<arch>_<version>`), with our patches to it; built by
   `build/components.sh` after the compile, checked by
   `build/components.py check`. See [components/README.md](components/README.md).

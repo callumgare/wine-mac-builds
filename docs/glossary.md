@@ -67,7 +67,7 @@ defined in `flavours/`.
 
 **Component.** Software a flavour bundles with Wine and builds from source
 with it, per platform and Wine version (`BUNDLE_<arch>_<version>` in the
-flavour file): FEX on arm64, for one. Each version is pinned in
+flavour file): FEX and DXMT on arm64. Each version is pinned in
 `components/<name>/<version>.sh`, and our changes to it are patches in
 `components/<name>/patches/` (components/README.md). Not the libraries the
 toolchain builds and packaging bundles (MacPorts ports, MoltenVK,

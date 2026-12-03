@@ -2,7 +2,7 @@
 # Components
 
 Software a flavour bundles alongside Wine, built from source with the
-build: FEX on arm64, for one. This is the second way flavours differ,
+build: FEX and DXMT on arm64, for two. This is the second way flavours differ,
 besides patch sets.
 
 ```text
@@ -16,7 +16,7 @@ components/
 
 - **Which build bundles what.** The flavour file lists each platform's
   components per Wine version, with their versions:
-  `BUNDLE_arm64_11_23=(fex:2611.1)` (`BUNDLE_<arch>_<Wine version, . and
+  `BUNDLE_arm64_11_23=(fex:2611.1 dxmt:0.81-rc.0)` (`BUNDLE_<arch>_<Wine version, . and
   - as _>`). Without a list, a build bundles nothing. The lists are the
   flavour's, not the version's inputs (`inputs/`), which every flavour on
   the base shares. A new Wine version's list is written by hand.

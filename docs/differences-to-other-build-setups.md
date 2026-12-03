@@ -52,7 +52,9 @@ recipe with these changes, and nothing else differs:
 | Gecko | x86 and x86_64 | None | Wine's appwiz has no Gecko for aarch64. |
 | Mono | WineHQ's x86 package | WineHQ's arm64 package (arm64, x86 and x86_64 runtimes) in builds with an x86 emulator; none in the `wine` flavour | The package appwiz asks for on aarch64. Its installer runs an x86 program, so without an emulator it can't be installed. |
 | GStreamer | The framework Gcenx's port installs (Sikarugir's build) | freedesktop's official framework, the same version, thinned from universal to arm64 | Sikarugir's framework is x86_64 only. |
-| x86 programs | Run under Rosetta 2 | Don't run in the `wine` flavour | WineHQ ships no x86 emulator for macOS; plain `wine` stays WineHQ's. |
+| x86 programs | Run under Rosetta 2 | Run under FEX in `macfixes` (built from source, `lib/wine/aarch64-windows/libwow64fex.dll` and `libarm64ecfex.dll`, set as Wine's emulator in new prefixes); don't run in the `wine` flavour | WineHQ ships no x86 emulator for macOS; plain `wine` stays WineHQ's. |
+| Direct3D 10 and 11 | wined3d | wined3d; `macfixes` also bundles DXMT, built from source into `lib/dxmt`, used only when a launcher sets `WINEDLLPATH_DXMT=<build>/lib/dxmt` | DXMT publishes no arm64 release yet. On x86_64 it isn't bundled: its own releases serve that. |
+| Vulkan | MoltenVK | MoltenVK | The same driver on both. wined3d's Vulkan renderer gets feature level 9_3 on it either way. |
 
 ## Sikarugir's engines
 
