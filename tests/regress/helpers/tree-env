@@ -1,0 +1,17 @@
+#!/bin/bash
+# SPDX-License-Identifier: LGPL-2.1-or-later
+#
+# tree-env NAME=<path> ... <wine> <exe>: run "<wine> <exe>" with each NAME
+# set to <release tree>/<path>, the tree being the one <wine> (its bin/wine)
+# is in. For a variable a launcher sets to a folder of the build, such as
+# WINEDLLPATH_DXMT=lib/dxmt.
+args=()
+while [[ $# -gt 0 && $1 == *=* ]]; do
+    args+=("$1"); shift
+done
+tree="$(cd "$(dirname "$1")/.." && pwd)"
+envs=()
+for a in ${args[@]+"${args[@]}"}; do
+    envs+=("${a%%=*}=$tree/${a#*=}")
+done
+exec /usr/bin/env ${envs[@]+"${envs[@]}"} "$@"

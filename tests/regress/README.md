@@ -52,6 +52,7 @@ bundles, as `<component>:<patch>`.
 | `commandline-append` | `kernelbase-commandline-append` | the registry's `CommandLineAppend` for an exe isn't added to its command line |
 | `composited-paint` | `win32u-composited-paint` | `PeekMessage` with CrossOver's flag combination keeps returning `WM_PAINT` for a composited window |
 | `dsound-3d-mono` | `dsound-3d-mono-format` | on a mono output (a Bluetooth headset in call mode), a DirectSound 3D buffer gets no format: mixing it asserts, or once its format is recalculated the mixer overruns its input tail and the heap breaks (Nancy Drew games crash about 2 s in) |
+| `dxmt-d3d11` | `winemetal-stub`, `winemac-export-macdrv-functions` | on arm64, the DXMT the build bundles, turned on as a launcher does (`WINEDLLPATH_DXMT=<build>/lib/dxmt`), can't create a Direct3D 11 device, present, or draw the clear colour, as native arm64, ARM64EC (x86_64 under FEX) or 32-bit. Needs Metal (a GUI session) |
 | `dxmt-dlls` | `winemetal-stub`, `wine-inf-d3dmetal-placeholder-dlls` | DXMT's DLLs can't load: no winemetal.dll, no nvapi64.dll and nvngx.dll placeholders |
 | `desktop-wait` | `win32u-desktop-wait` | when explorer takes more than 10 s to set up the desktop (every core busy), the first process to need it is left on the null display driver for good: no windows, Direct3D games crash, installers exit |
 | `d3dmetal-dlls` | `ntdll-export-wine-unix-call`, `wine-inf-d3dmetal-placeholder-dlls` | D3DMetal's DLLs can't load: no `__wine_unix_call` export, no atidxx64.dll placeholder. 10.0 only: D3DMetal 3.0 needs Wine 10.4's GSBASE model |
@@ -142,6 +143,7 @@ Programs in `helpers/` that a test names with `Wrapper:`:
 - `prefix-env` sets variables to paths inside the prefix.
 - `occupy-exe-base` loads a small library (compiled with `xcrun clang` on first use) into every Wine process of the run. It takes an address range that the test names, before Wine maps anything there.
 - `mono-output` loads a small library (compiled with `xcrun clang` on first use) into every Wine process of the run. It makes every output device look like one channel at 16 kHz (`WMB_MONO_RATE` changes the rate) to CoreAudio's callers, as a Bluetooth headset in call mode does.
+- `tree-env NAME=<path> ...` sets each variable to a path inside the release tree (`WINEDLLPATH_DXMT=lib/dxmt`), as a launcher would.
 - `kill-server <name>` kills the wineserver with SIGKILL once the program prints `<name>: ready`, and passes when the program then exits within 10 s.
 - `unserviced-exception-port` starts wine with task exception ports that nobody answers. It is compiled with `xcrun clang` on first use, and the test skips if there's no compiler.
 
