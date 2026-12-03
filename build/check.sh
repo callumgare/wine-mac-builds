@@ -174,7 +174,12 @@ else
     [[ -d "$T/share/wine/gecko/wine-gecko-$GECKO_VERSION-x86" ]] || fail "no Gecko $GECKO_VERSION (x86)"
     [[ -d "$T/share/wine/gecko/wine-gecko-$GECKO_VERSION-x86_64" ]] || fail "no Gecko $GECKO_VERSION (x86_64)"
 fi
-[[ -d "$T/share/wine/mono/wine-mono-$MONO_VERSION" ]] || fail "no Mono $MONO_VERSION"
+if [[ "$WMB_ARCH" == arm64 && ! -f "$T/lib/wine/aarch64-windows/libwow64fex.dll" ]]; then
+    # Mono's installer needs an x86 emulator (package.sh).
+    [[ ! -e "$T/share/wine/mono" ]] || fail "share/wine/mono in an arm64 build without an x86 emulator"
+else
+    [[ -d "$T/share/wine/mono/wine-mono-$MONO_VERSION" ]] || fail "no Mono $MONO_VERSION"
+fi
 others="$(ls "$T/share/wine/gecko" "$T/share/wine/mono" 2>/dev/null | grep -v -e "^wine-gecko-$GECKO_VERSION-" -e "^wine-mono-$MONO_VERSION\$" -e ':$' -e '^$' || true)"
 [[ -z "$others" ]] || fail "other add-on versions in share/wine: $others"
 

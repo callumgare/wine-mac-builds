@@ -275,8 +275,15 @@ group_end
 
 # --- Gecko and Mono ------------------------------------------------------------
 # What appwiz asks for on each platform: on arm64, Mono's arm64 package
-# (which also has the x86 and x86_64 runtimes) and no Gecko.
-if [[ "$WMB_ARCH" == arm64 ]]; then
+# (which also has the x86 and x86_64 runtimes) and no Gecko. Mono's
+# installer runs an x86 program (removeuserinstalls-x86.exe, a custom
+# action of its support MSI), so an arm64 build without an x86 emulator
+# (FEX, a component) can't install it: the MSI fails with 1627 and appwiz
+# waits on an error dialog (wine 11.23 arm64, 2026-12-04). Such a build
+# ships no Mono, as it ships no Gecko.
+if [[ "$WMB_ARCH" == arm64 && ! -f "$T/lib/wine/aarch64-windows/libwow64fex.dll" ]]; then
+    log "No Mono: Mono's installer needs an x86 emulator, which this build doesn't bundle"
+elif [[ "$WMB_ARCH" == arm64 ]]; then
     group_start "Mono $MONO_VERSION (arm64)"
     : "${MONO_ARM64_URL:?the inputs file has no MONO_ARM64_URL for arm64 builds}"
     mkdir -p "$T/share/wine/mono"

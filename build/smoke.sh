@@ -79,6 +79,15 @@ T="$SMOKE_DIR/wine"
 
 export WINEPREFIX="$LOG/prefix" WINEDEBUG=-all
 unset WINEARCH WINEDLLPATH WINELOADER VK_DRIVER_FILES VK_ICD_FILENAMES VK_ADD_DRIVER_FILES DYLD_LIBRARY_PATH DYLD_FALLBACK_LIBRARY_PATH
+# A build without Mono (arm64 without an x86 emulator; package.sh): wineboot
+# would offer to download it in a dialog nobody answers. mscoree disabled is
+# how a program that embeds Wine says "no .NET".
+if [[ ! -d "$T/share/wine/mono" ]]; then
+    export WINEDLLOVERRIDES="mscoree=d"
+    log "smoke: no Mono in this build; mscoree disabled"
+else
+    unset WINEDLLOVERRIDES
+fi
 
 PROFILE='(version 1)
 (allow default)

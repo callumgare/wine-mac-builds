@@ -50,7 +50,7 @@ recipe with these changes, and nothing else differs:
 | Minimum macOS | 10.15 | 27.0 | WineHQ's ARM64 loader needs macOS 27 (its README); on macOS 26 dyld can't map the shared cache for it. |
 | Loader | `bin/wine`, a plain program | `lib/wine/aarch64-unix/wine.app`, signed with this project's Developer ID and provisioning profile | Wine 11.23 wraps the loader in a bundle with the `cross-architecture-support` entitlement, which macOS only grants with a profile. |
 | Gecko | x86 and x86_64 | None | Wine's appwiz has no Gecko for aarch64. |
-| Mono | WineHQ's x86 package | WineHQ's arm64 package (arm64, x86 and x86_64 runtimes) | The package appwiz asks for on aarch64. |
+| Mono | WineHQ's x86 package | WineHQ's arm64 package (arm64, x86 and x86_64 runtimes) in builds with an x86 emulator; none in the `wine` flavour | The package appwiz asks for on aarch64. Its installer runs an x86 program, so without an emulator it can't be installed. |
 | GStreamer | The framework Gcenx's port installs (Sikarugir's build) | freedesktop's official framework, the same version, thinned from universal to arm64 | Sikarugir's framework is x86_64 only. |
 | x86 programs | Run under Rosetta 2 | Don't run in the `wine` flavour | WineHQ ships no x86 emulator for macOS; plain `wine` stays WineHQ's. |
 

@@ -226,6 +226,10 @@ for name, ver, url, sha, lic in (
         ("wine-gecko", env["GECKO_VERSION"], env["GECKO_SRC_URL"], env["GECKO_SRC_SHA256"], "MPL-2.0"),
         ("wine-mono", env["MONO_VERSION"], env["MONO_SRC_URL"], env["MONO_SRC_SHA256"],
          "MIT and LGPL-2.1 parts (see its COPYING)")):
+    # Only the add-ons the build ships (arm64: no Gecko; Mono only with an
+    # x86 emulator), as BUILD-INFO.json lists them.
+    if not any(c.get("name") == name for c in info.get("components", [])):
+        continue
     components.append({"name": name, "version": ver, "license": lic,
                        "files": [{"name": os.path.basename(url), "sha256": sha, "upstream": [url],
                                   "copy": copy_ref(name, ver)}]})

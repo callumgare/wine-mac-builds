@@ -265,17 +265,20 @@ for cj in sorted((W / "components").glob("*/component.json")):
                        # (DXMT: Xcode's Metal compiler).
                        **({"built_with": c["tools"]} if c.get("tools") else {})})
 
-# What package.sh put in: on arm64, Mono's arm64 package and no Gecko.
+# What package.sh put in: on arm64, Mono's arm64 package (only with an x86
+# emulator bundled: its installer runs an x86 program) and no Gecko.
 if ARCH == "arm64":
-    mono_file = {"url": env["MONO_ARM64_URL"], "sha256": env["MONO_ARM64_SHA256"]}
+    mono_file = ({"url": env["MONO_ARM64_URL"], "sha256": env["MONO_ARM64_SHA256"]}
+                 if (T / "share/wine/mono").is_dir() else None)
 else:
     components.append({"name": "wine-gecko", "version": env["GECKO_VERSION"], "license": "MPL-2.0",
                        "files": [{"url": env["GECKO_X86_URL"], "sha256": env["GECKO_X86_SHA256"]},
                                  {"url": env["GECKO_X86_64_URL"], "sha256": env["GECKO_X86_64_SHA256"]}]})
     mono_file = {"url": env["MONO_URL"], "sha256": env["MONO_SHA256"]}
-components.append({"name": "wine-mono", "version": env["MONO_VERSION"],
-                   "license": "MIT AND others (see its own licence files)",
-                   "files": [mono_file]})
+if mono_file:
+    components.append({"name": "wine-mono", "version": env["MONO_VERSION"],
+                       "license": "MIT AND others (see its own licence files)",
+                       "files": [mono_file]})
 
 # --- BUILD-INFO.json ------------------------------------------------------------
 compile_env = kv_file(W / "compile-env.txt")
