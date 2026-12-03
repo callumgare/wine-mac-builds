@@ -30,6 +30,11 @@ load_toolchain "$TOOLCHAIN"
 W="$WMB_WORK_DIR/$BUILD_ID"
 INSTALL="$W/install/opt/wmb/wine"   # compile.sh: --prefix /opt/wmb/wine, DESTDIR install
 [[ -d "$INSTALL/lib/wine" ]] || die "no Wine install in $INSTALL; run compile.sh first"
+# Components link their PE files in MinGW mode, where lld writes the build
+# time into each one's header and debug directory: -Brepro (handed to
+# lld-link) makes it a hash of the output instead, as for Wine's own (which
+# compile.sh links in MSVC mode).
+PE_REPRO="-Wl,-Xlink=-Brepro"
 CW="$WMB_WORK_DIR/components/$SRC_NAME"   # without the build number, as Wine's source
 export PATH="$TC/bin:$(clean_path):$TC/libexec/llvm-mingw/bin"
 export ZERO_AR_DATE=1
@@ -92,6 +97,7 @@ build_fex() {
             -DOVERRIDE_VERSION="FEX-$version" -DOVERRIDE_HASH="$COMPONENT_GIT_COMMIT" \
             -DCMAKE_C_FLAGS="-ffile-prefix-map=$S=$map -ffile-prefix-map=$b=$map/build" \
             -DCMAKE_CXX_FLAGS="-ffile-prefix-map=$S=$map -ffile-prefix-map=$b=$map/build" \
+            -DCMAKE_SHARED_LINKER_FLAGS="$PE_REPRO" \
             > "$CW/fex-$version-cmake-$t.log" 2>&1 ||
             { tail -30 "$CW/fex-$version-cmake-$t.log" >&2; die "fex: cmake failed ($CW/fex-$version-cmake-$t.log)"; }
         ninja -C "$b" "$dll" > "$CW/fex-$version-ninja-$t.log" 2>&1 ||
@@ -179,8 +185,8 @@ needs_exe_wrapper = true
 [built-in options]
 c_args = [$marm'-ffile-prefix-map=$S=$map', '-ffile-prefix-map=$b=$map/build']
 cpp_args = [$marm'-ffile-prefix-map=$S=$map', '-ffile-prefix-map=$b=$map/build']
-c_link_args = [${marm%, }]
-cpp_link_args = [${marm%, }]
+c_link_args = [$marm'$PE_REPRO']
+cpp_link_args = [$marm'$PE_REPRO']
 
 [host_machine]
 system = 'windows'
