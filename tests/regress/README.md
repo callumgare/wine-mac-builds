@@ -92,7 +92,9 @@ that Wine 11's own fix still holds.
 
 - `fs-addr16` and `rosetta-xgetbv` catch their bugs on macOS 15. macOS
   26's Rosetta handles both instructions itself, so on a macOS 26 Mac or
-  build VM they pass even without the fix.
+  build VM they pass even without the fix. macOS 27 is the same: on
+  27.2.1 (meeka, 2026-12-03) the whole suite on plain wine 11.23 failed
+  and passed as on 26, and macfixes 11.23 passed it.
 - Build VMs have no accelerated OpenGL, so `bc7-texture`, `d3dx9-wordbreak-narrow`,
   `d3d8-up-draw-speed` and `gl-core-context` skip there (the
   `needs-opengl` helper asks macOS first). After a VM build,
