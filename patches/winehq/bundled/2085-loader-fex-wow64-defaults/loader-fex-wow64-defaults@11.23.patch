@@ -15,6 +15,11 @@ Why: For components.sh's FEX. On arm64, Wine runs 32-bit x86 programs with
  The values are added without overwriting (flag 2): a prefix made by a
  build without FEX keeps what it has, and a user's own choice stays.
 Programs: none known; every x86 program on arm64
+Known issues: A prefix first set up by a build without FEX (the wine
+ flavour's arm64 build) keeps xtajit.dll and xtajit64.dll, so x86 programs
+ don't run in it under this build until both values are changed: wine reg
+ add 'HKLM\Software\Microsoft\Wow64\x86' /ve /d libwow64fex.dll /f, and
+ the same under Wow64\amd64 with libarm64ecfex.dll.
 Status: 11.23: 2026-12-04: written; the same values set in the registry
  ran x86 and x86_64 programs in the arm64 experiment (2026-12-03); not
  yet in a build
