@@ -1,7 +1,12 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
 #
-# Builds one Wine version on the self-hosted Mac, then attests the files and
-# puts them on a draft release named after the build (wine-11.21-build1).
+# Builds one Wine version on the self-hosted Mac, for each platform the
+# flavour lists at that version (PLATFORMS_<version> in flavours/<flavour>.sh;
+# macos-x86_64 alone by default), then attests the files and puts each
+# platform's on a draft release tagged with its build ID
+# (wine-11.23-build1-macos-x86_64, wine-11.23-build1-macos-arm64). The
+# platforms are built one after the other from the same commit and share
+# the build number; if any fails, nothing is released.
 # Lane host (the default) builds on the Mac itself, in the GUI session of the
 # runner's user, with the Xcode the toolchain pins (wmb host build), signs
 # the build with the Developer ID below and has Apple notarize it. Lane vm
@@ -10,6 +15,9 @@
 # released. The two give the same files apart from BUILD-INFO.json (macfixes
 # 11.22, 2026-11-18) and the code signatures (tools/same-code compares them
 # without); host takes about half the time.
+#
+# arm64 builds need macOS 27 on the Mac and only build in lane host (vm.sh
+# refuses them for now): lane vm builds x86_64 alone.
 #
 # Manual only. The self-hosted runner must never run pull-request code,
 # which anyone can open: don't add pull_request triggers here.
@@ -52,9 +60,12 @@ jobs:
       contents: write
     outputs:
       build_number: ${{ steps.next.outputs.build_number }}
+      name: ${{ steps.next.outputs.name }}
+      platforms: ${{ steps.next.outputs.platforms }}
     env:
       FLAVOUR: ${{ inputs.flavour }}
       VERSION: ${{ inputs.version }}
+      LANE: ${{ inputs.lane || 'host' }}
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
@@ -62,7 +73,7 @@ jobs:
         with:
           persist-credentials: false
       - id: next
-        name: Next unused build number
+        name: Next unused build number, and the platforms
         run: |
           source build/lib.sh
           load_build_inputs "$FLAVOUR" "$VERSION"
@@ -77,19 +88,34 @@ jobs:
           n=$(( ${last:-0} + 1 ))
           echo "Releases of $prefix*: highest ${last:-none}, so this is build$n"
           echo "build_number=$n" >> "$GITHUB_OUTPUT"
+          echo "name=$(build_name "$FLAVOUR" "$VERSION" "$n")" >> "$GITHUB_OUTPUT"
+          platforms="$(build_platforms "$FLAVOUR" "$VERSION")"
+          if [[ $LANE == vm && $platforms != x86_64 ]]; then
+            echo "::warning::lane vm builds x86_64 only (the flavour lists $platforms)"
+            platforms=x86_64
+          fi
+          echo "Platforms: $platforms"
+          echo "platforms=$(printf '%s\n' $platforms | jq -R . | jq -sc .)" >> "$GITHUB_OUTPUT"
 
+  # One job per platform, one at a time (the Mac has one runner, and each
+  # host build uses all its cores), each with its own time limit. fail-fast
+  # cancels the rest when one fails: there's nothing to release then.
   build:
     needs: number
     runs-on: [self-hosted, wmb-tart]
     timeout-minutes: 300
     permissions:
       contents: read
-    outputs:
-      name: ${{ steps.inputs.outputs.name }}
+    strategy:
+      matrix:
+        arch: ${{ fromJSON(needs.number.outputs.platforms) }}
+      max-parallel: 1
+      fail-fast: true
     env:
       FLAVOUR: ${{ inputs.flavour }}
       VERSION: ${{ inputs.version }}
       LANE: ${{ inputs.lane || 'host' }}
+      WMB_ARCH: ${{ matrix.arch }}
       WMB_BUILD_NUMBER: ${{ needs.number.outputs.build_number }}
       # The compiler cache (vm.sh): builds with a warm cache, a cold one and
       # none came out byte-identical (macfixes 11.22, 2026-11-18).
@@ -101,18 +127,20 @@ jobs:
       # login keychain, and notarized with the notarytool keychain profile
       # notary (build/sign.sh, build/notarize.sh). VM builds ignore it.
       WMB_SIGN_IDENTITY: "Developer ID Application: Callum Gare (8VJ5DZRB7T)"
+      # arm64's wine.app in a build that's otherwise ad hoc (sign.sh).
+      WMB_LOADER_IDENTITY: "Developer ID Application: Callum Gare (8VJ5DZRB7T)"
       WMB_NOTARY_PROFILE: notary
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - id: inputs
-        name: Resolve build name
+      - name: Resolve build ID
         run: |
           source build/lib.sh
           load_build_inputs "$FLAVOUR" "$VERSION"
-          echo "name=$BUILD_NAME" >> "$GITHUB_OUTPUT"
+          [[ $BUILD_NAME == "${{ needs.number.outputs.name }}" ]] ||
+            { echo "::error::build name $BUILD_NAME isn't the number job's ${{ needs.number.outputs.name }}"; exit 1; }
           echo "BUILD_ID=$BUILD_ID" >> "$GITHUB_ENV"
 
       - name: Build (${{ env.LANE }})
@@ -151,14 +179,14 @@ jobs:
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ${{ steps.inputs.outputs.name }}
+          name: ${{ env.BUILD_ID }}
           path: dist/
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
 
   publish:
-    needs: build
+    needs: [number, build]
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
@@ -167,9 +195,10 @@ jobs:
       id-token: write
       attestations: write
     env:
-      NAME: ${{ needs.build.outputs.name }}
-      # The tag is the build name plus the platform.
-      TAG: ${{ needs.build.outputs.name }}-macos-x86_64
+      NAME: ${{ needs.number.outputs.name }}
+      # One release per platform, tagged with its build ID: the build name
+      # plus the platform.
+      ARCHES: ${{ join(fromJSON(needs.number.outputs.platforms), ' ') }}
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
@@ -179,23 +208,30 @@ jobs:
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: ${{ needs.build.outputs.name }}
+          pattern: ${{ needs.number.outputs.name }}-macos-*
           path: dist
+          merge-multiple: true
 
       - name: Check the files against SHA256SUMS
         working-directory: dist
-        run: sha256sum -c ./*.SHA256SUMS
+        run: |
+          for arch in $ARCHES; do
+            [[ -f $NAME-macos-$arch.SHA256SUMS ]] || { echo "::error::no $NAME-macos-$arch.SHA256SUMS"; exit 1; }
+          done
+          sha256sum -c ./*.SHA256SUMS
 
       # Only notarized builds are released. A VM build is signed ad hoc and
       # has no notary.json; a host build whose notarization failed or timed
       # out failed its build job already (./wmb notarize retries it).
-      - name: Check that Apple notarized it
+      - name: Check that Apple notarized them
         run: |
-          f="dist/$TAG.notary.json"
-          [[ -f $f ]] || { echo "::error::no $f: not notarized (a VM build is a test build, never released)"; exit 1; }
-          status="$(jq -r .status "$f")"
-          [[ $status == Accepted ]] || { echo "::error::notarization status $status (submission $(jq -r .submission_id "$f"))"; exit 1; }
-          echo "Notarized: submission $(jq -r .submission_id "$f")"
+          for arch in $ARCHES; do
+            f="dist/$NAME-macos-$arch.notary.json"
+            [[ -f $f ]] || { echo "::error::no $f: not notarized (a VM build is a test build, never released)"; exit 1; }
+            status="$(jq -r .status "$f")"
+            [[ $status == Accepted ]] || { echo "::error::$arch: notarization status $status (submission $(jq -r .submission_id "$f"))"; exit 1; }
+            echo "$arch notarized: submission $(jq -r .submission_id "$f")"
+          done
 
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
@@ -203,10 +239,18 @@ jobs:
             dist/*.tar.xz
             dist/*.json
 
-      - uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
+      # One subject per attestation, so one step per platform.
+      - if: contains(fromJSON(needs.number.outputs.platforms), 'x86_64')
+        uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
         with:
-          subject-path: dist/${{ needs.build.outputs.name }}-macos-x86_64.tar.xz
-          sbom-path: dist/${{ needs.build.outputs.name }}-macos-x86_64.spdx.json
+          subject-path: dist/${{ needs.number.outputs.name }}-macos-x86_64.tar.xz
+          sbom-path: dist/${{ needs.number.outputs.name }}-macos-x86_64.spdx.json
+
+      - if: contains(fromJSON(needs.number.outputs.platforms), 'arm64')
+        uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
+        with:
+          subject-path: dist/${{ needs.number.outputs.name }}-macos-arm64.tar.xz
+          sbom-path: dist/${{ needs.number.outputs.name }}-macos-arm64.spdx.json
 
       - uses: oras-project/setup-oras@ac735097e22fe643015b0d19645f7c9a69942128 # v2.0.4
 
@@ -215,19 +259,25 @@ jobs:
       - name: Keep the third-party sources
         run: |
           echo "$GH_TOKEN" | oras login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-          python3 build/publish_sources.py "dist/$TAG-sources.tar.xz"
+          for arch in $ARCHES; do
+            python3 build/publish_sources.py "dist/$NAME-macos-$arch-sources.tar.xz"
+          done
 
-      - name: Create the draft release
+      - name: Create the draft releases
         run: |
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            echo "::error::release $TAG already exists; builds are never replaced"
-            exit 1
-          fi
+          for arch in $ARCHES; do
+            if gh release view "$NAME-macos-$arch" >/dev/null 2>&1; then
+              echo "::error::release $NAME-macos-$arch already exists; builds are never replaced"
+              exit 1
+            fi
+          done
           # Targets the default branch for now: GITHUB_TOKEN may not create a
           # release (or tag) on a commit whose workflow files differ from
           # main's, and main moves on during a long build. tools/publish
           # points it at the built commit (below) when a person publishes it.
-          gh release create "$TAG" --draft \
-            --title "$NAME" \
-            --notes "Built from commit $GITHUB_SHA by run $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID." \
-            dist/*
+          for arch in $ARCHES; do
+            gh release create "$NAME-macos-$arch" --draft \
+              --title "$NAME" \
+              --notes "Built from commit $GITHUB_SHA by run $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID." \
+              dist/"$NAME-macos-$arch".* dist/"$NAME-macos-$arch"-*
+          done

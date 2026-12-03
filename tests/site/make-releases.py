@@ -13,7 +13,8 @@ test_results inlined (tools/site.py --releases), and BUILD-INFO's patch-set
 shape ("What BUILD-INFO records" in the patch-sets plan). It covers:
 
   - wine and macfixes; stable, development and release-candidate
-  - a version with several builds: macfixes 10.0 build1 (superseded),
+  - a version with several builds: macfixes 10.0 build1 (its x86_64
+    superseded, its arm64 still the latest arm64),
     build2 (withdrawn: tests/site/metadata/), build3 (the latest) and
     build4-experimental
   - two platforms of one build (wine 11.21 build1); a platform only an
@@ -103,7 +104,7 @@ def release(flavour, version, number, platform, published, *, experimental=False
     tag = f"{name}-{platform}"
     commit = sha(name)[:40]
     info = {"schema_version": 1, "build_id": tag, "build_name": name, "flavour": flavour, "wine_version": version,
-            "build_number": number, "platform": platform, "minimum_macos": "11.0" if "arm64" in platform else "10.15",
+            "build_number": number, "platform": platform, "minimum_macos": "27.0" if "arm64" in platform else "10.15",
             "recipe": {"repository": REPO, "commit": commit, "uncommitted_changes": False},
             "toolchain": {"id": "20261115", "xcode": "Xcode 27.2", "clang": "Apple clang version 21.0.0",
                           "llvm_mingw": "20261020 e9c13e4e", "macports": "2.12.7", "deployment_target": "10.15"},

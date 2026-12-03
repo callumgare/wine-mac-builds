@@ -76,6 +76,13 @@ def notices(d, b, latest_page):
         n = d.builds[b["superseded_by"]]
         out.append(el("p", el("strong", "Superseded"), " by ", el("a", n["name"], href=n["path"]),
                       ". This build stays downloadable."))
+    elif not b["withdrawn"]:
+        # Some platforms superseded, some not: a later build didn't build them all.
+        for p, e in sorted(b["platforms"].items()):
+            if e["superseded_by"]:
+                n = d.builds[e["superseded_by"]]
+                out.append(el("p", el("strong", f"{p} superseded"), " by ", el("a", n["name"], href=n["path"]),
+                              f". This build's {p} stays downloadable."))
     if not out:
         return None
     return el("div", el("div", *out, class_="notice"), class_="wrap")

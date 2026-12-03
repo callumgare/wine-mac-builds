@@ -21,6 +21,9 @@ def status_text(d, b):
     if b["superseded_by"]:
         n = d.builds[b["superseded_by"]]
         return [el("b", "Superseded"), f" by build{n['build_number']} · still downloadable"]
+    partly = [p.removeprefix("macos-") for p, e in sorted(b["platforms"].items()) if e["superseded_by"]]
+    if partly and not b["withdrawn"]:
+        return [el("b", f"{', '.join(partly)} superseded")]
     if b["latest"]:
         return "latest build"
     return ""

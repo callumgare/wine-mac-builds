@@ -260,21 +260,28 @@ def shape(releases, metadata_dir, site_url):
         bs = sorted((builds[n] for n in bl["builds"]), key=lambda b: b["build_number"])
         bl["builds"] = [b["name"] for b in bs]
         usable = [b for b in bs if not b["experimental"] and not b["withdrawn"]]
-        if usable:
-            top = usable[-1]
-            bl["latest"] = top["name"]
-            top["latest"] = True
-            for b in bs:
-                if b["build_number"] < top["build_number"]:
-                    b["superseded_by"] = top["name"]
         # Per platform: the newest usable build that has it.
         for b in usable:
             for platform in b["platforms"]:
                 bl["platforms"][platform] = b["name"]
-    for b in builds.values():
-        for e in b["platforms"].values():
-            e["superseded_by"] = b["superseded_by"]
-            e["latest"] = b["latest"]
+        if usable:
+            top = usable[-1]
+            bl["latest"] = top["name"]
+            top["latest"] = True
+        # A build ID is superseded by the newest usable build of its platform
+        # when that's a later build, and is latest when it's that build: a
+        # build of x86_64 alone supersedes the last build's x86_64 but not
+        # its arm64. A build is superseded once all its platforms are, by
+        # the newest usable build.
+        for b in bs:
+            for platform, e in b["platforms"].items():
+                newest = builds[bl["platforms"][platform]] if platform in bl["platforms"] else None
+                e["latest"] = newest is b
+                e["superseded_by"] = (newest["name"] if newest and newest["build_number"] > b["build_number"]
+                                      else None)
+            if usable and b["build_number"] < usable[-1]["build_number"] and \
+                    all(e["superseded_by"] for e in b["platforms"].values()):
+                b["superseded_by"] = usable[-1]["name"]
 
     latest = {}
     for bl in buildless.values():
