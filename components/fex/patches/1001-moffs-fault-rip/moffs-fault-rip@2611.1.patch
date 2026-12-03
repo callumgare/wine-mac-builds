@@ -1,0 +1,32 @@
+SPDX-License-Identifier: MIT
+Summary: Give a faulting MOV with a moffs operand its own RIP
+Origin: wine-mac-builds
+  Version: 2611.1
+Upstream: not yet (report drafted 2026-12-03; the code is unchanged on
+ FEX main efe2bb7c63)
+Needed until: a FEX release with a fix
+Why: When mov eax, [moffs32] (A0-A3) faults, the exception handler gets
+ the RIP of an earlier instruction, or one three bytes into it, so a
+ handler that resumes after the faulting instruction continues at the
+ wrong address. CanHaveSideEffects() marks instructions with memory
+ operands for RestoreRIPFromHostPC(), but the moffs address is decoded as
+ a literal; mark FLAGS_MEM_OFFSET instructions too. The regression
+ suite's exception-ports (i686) fails without it.
+
+diff --git a/FEXCore/Source/Interface/Core/OpcodeDispatcher.h b/FEXCore/Source/Interface/Core/OpcodeDispatcher.h
+index 4477c7266..5dc8bb851 100644
+--- a/FEXCore/Source/Interface/Core/OpcodeDispatcher.h
++++ b/FEXCore/Source/Interface/Core/OpcodeDispatcher.h
+@@ -259,6 +259,12 @@ public:
+         return true;
+       }
+ 
++      if (TableInfo->Flags & X86Tables::InstFlags::FLAGS_MEM_OFFSET) {
++        // MOV with a moffs operand (A0-A3) accesses memory at an absolute address, which is decoded as a literal
++        // rather than as a memory operand, so the operand checks below don't see it.
++        return true;
++      }
++
+       if (TableInfo->Flags & (X86Tables::InstFlags::FLAGS_SETS_RIP | X86Tables::InstFlags::FLAGS_BLOCK_END)) {
+         // Cooperative suspend interrupts can be triggered at any back-edge, the RIP must be reconstructed correctly in such cases
+         return true;

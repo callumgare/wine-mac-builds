@@ -4,7 +4,7 @@
 # wmb: the one entry point, used the same way locally and in CI.
 #
 #   ./wmb toolchain <id> [--archive]     assemble toolchain <id> at /opt/wmb/toolchains/<id>
-#   ./wmb build <flavour> <version>      compile, package (and sign), manifest, check,
+#   ./wmb build <flavour> <version>      compile, components, package (and sign), manifest, check,
 #                                        then archive -> out/ and notarize while smoke
 #                                        and regress run
 #   ./wmb quick <flavour> <version>      a quick test build: reuses the last source tree
@@ -40,6 +40,7 @@ case "$cmd" in
     build)
         [[ $# -eq 2 ]] || { echo "usage: wmb build <flavour> <version>" >&2; exit 2; }
         "$ROOT/build/compile.sh" "$@"
+        "$ROOT/build/components.sh" "$@"
         "$ROOT/build/package.sh" "$@"
         "$ROOT/build/manifest.sh" "$@"
         "$ROOT/build/check.sh" "$@"
@@ -64,6 +65,7 @@ case "$cmd" in
         WMB_QUICK="${WMB_QUICK:-$(date -u +%Y%m%dT%H%M%S)}"
         export WMB_QUICK
         "$ROOT/build/compile.sh" "$@"
+        "$ROOT/build/components.sh" "$@"
         "$ROOT/build/package.sh" "$@"
         "$ROOT/build/smoke.sh" "$@"
         "$ROOT/build/manifest.sh" "$@"
@@ -76,7 +78,7 @@ case "$cmd" in
         fi ;;
     host)
         exec "$ROOT/build/host.sh" "$@" ;;
-    compile|package|smoke|regress|manifest|check|archive|hostgl|notarize)
+    compile|components|package|smoke|regress|manifest|check|archive|hostgl|notarize)
         exec "$ROOT/build/$cmd.sh" "$@" ;;
     vm)
         exec "$ROOT/build/vm.sh" "$@" ;;

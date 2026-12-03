@@ -4,14 +4,18 @@
 # Flavour "macfixes": WineHQ's release with fixes and dormant options for
 # macOS: what Sikarugir's engines carry, rebuilt one documented patch at a
 # time, and fixes of our own. Built like "wine": same configure options,
-# add-ons and bundled libraries, so the patch sets are the only difference.
+# add-ons and bundled libraries. The differences are the patch sets and, on
+# arm64, the components it bundles (components/README.md): FEX, so x86
+# programs run.
 
 source "$WMB_ROOT/flavours/wine.sh"
 
 FLAVOUR_DESCRIPTION="WineHQ's release with fixes for macOS, and options that do nothing until enabled"
 
-PATCH_SETS=(build packaging version-label essential-fixes backports targeted-fixes improvements options programs)
+PATCH_SETS=(build packaging version-label essential-fixes backports targeted-fixes improvements options programs bundled)
 VERSIONS=(10.0 11.18 11.19 11.20 11.21 11.22 11.23)
 # x86_64 only until its arm64 build bundles FEX and DXMT, and DXMT works
 # with it (not wine.sh's list).
 PLATFORMS_11_23=(x86_64)
+# Components, per platform and version (components/README.md).
+BUNDLE_arm64_11_23=(fex:2611.1)

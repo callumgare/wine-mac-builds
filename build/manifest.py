@@ -247,6 +247,21 @@ if bcdec.exists():
     else:
         missing_licenses.append("bcdec")
 
+# Components the flavour bundles (components.sh), each with its licences
+# and the parts of it that went into its files.
+for cj in sorted((W / "components").glob("*/component.json")):
+    c = json.loads(cj.read_text())
+    lic = cj.parent / "licenses"
+    if lic.is_dir() and (lic / "LICENSE").exists():
+        shutil.copytree(lic, licenses_dir / c["name"])
+    else:
+        missing_licenses.append(c["name"])
+    components.append({"name": c["name"], "version": c["version"], "license": c["license"],
+                       "from": "built from source with the build (build/components.sh)",
+                       "homepage": c["homepage"], "source": c["source"],
+                       "parts": c["submodules_in_files"], "installed": c["files"],
+                       "patches": c["patches"]})
+
 # What package.sh put in: on arm64, Mono's arm64 package and no Gecko.
 if ARCH == "arm64":
     mono_file = {"url": env["MONO_ARM64_URL"], "sha256": env["MONO_ARM64_SHA256"]}
@@ -370,6 +385,7 @@ for c in components:
         "name": c["name"],
         "versionInfo": c.get("version") or "NOASSERTION",
         "downloadLocation": (c.get("source") or {}).get("url") or
+                            (f"git+{c['source']['git']}@{c['source']['commit']}" if (c.get("source") or {}).get("git") else None) or
                             ((c.get("files") or [{}])[0].get("url")) or "NOASSERTION",
         "licenseConcluded": "NOASSERTION",
         "licenseDeclared": c["license"] if c.get("license", "").replace("-", "").replace(".", "").replace(" ", "").isalnum() else "NOASSERTION",

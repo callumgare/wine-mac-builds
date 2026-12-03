@@ -57,8 +57,9 @@ log "PE files: $n32 i386, $n64 $WINE_ARCH"
 [[ $n64 -gt 500 ]] || fail "only $n64 files in lib/wine/$WINE_ARCH-windows"
 # arm64: aarch64-windows holds aarch64 and ARM64X files (machine 0xaa64),
 # and a few Wine builds as pure ARM64EC (0x8664), which is right for them.
-# (Found in 11.23's build; a new one shows up here.)
-ARM64EC_ONLY="dpnsvr.exe hh.exe iexplore.exe vcruntime140_1.dll xtajit64.dll"
+# (Found in 11.23's build; a new one shows up here.) FEX's x86_64 emulator,
+# libarm64ecfex.dll, is pure ARM64EC too (components.sh).
+ARM64EC_ONLY="dpnsvr.exe hh.exe iexplore.exe vcruntime140_1.dll xtajit64.dll libarm64ecfex.dll"
 
 # Machine type and debug sections, from each PE's headers (Python: no
 # objdump on a stock Mac).

@@ -53,6 +53,13 @@ projects.
   `build/patch_header.py` checks them, and builds fail without valid ones.
   `build/patches.py` lists the copies a build applies. Refer to patches by
   name (`ntdll-rosetta-mxcsr`), not by number.
+- `components/`: software a flavour bundles and builds from source with
+  Wine (FEX on arm64), listed per platform and version in the flavour file
+  (`BUNDLE_<arch>_<version>`), with our patches to it; built by
+  `build/components.sh` after the compile, checked by
+  `build/components.py check`. See [components/README.md](components/README.md).
+  `WMB_UNLISTED_PLATFORM=1` builds a platform the flavour doesn't list yet
+  (local builds only), to test it before the flavour lists it.
 - `tests/regress/`: one small program per bug a fix guards against. See
   [tests/regress/README.md](tests/regress/README.md).
 - `build/`: the build steps (compile, package, smoke, regress, manifest,

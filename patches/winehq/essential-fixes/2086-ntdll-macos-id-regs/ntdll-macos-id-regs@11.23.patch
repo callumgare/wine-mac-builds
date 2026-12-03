@@ -1,0 +1,130 @@
+SPDX-License-Identifier: LGPL-2.1-or-later
+Summary: Fill the arm64 ID registers on macOS from its FEAT_ sysctls
+Category: cpu
+Kind: fix
+Origin: wine-mac-builds
+  Version: 11.23
+  Note: each field's value per feature is from Arm's Architecture
+    Reference Manual; wine-darwin-nix has a patch for the same gap, not
+    used here (GPL-3.0-only)
+Upstream: candidate (get_core_id_regs_arm64 is a stub outside Linux on
+ WineHQ's master, 2026-12-03)
+Why: On arm64, ntdll describes the CPU to Windows code with the ID
+ registers' values (the "CP 40xx" values under
+ HKLM\Hardware\Description\System\CentralProcessor). On Linux it reads them;
+ on macOS it gave none, and macOS traps EL0 reads of the registers, so x86
+ emulators such as FEX, which take the host's features from these values,
+ assume a bare ARMv8.0 CPU: 32- and 64-bit x86 programs then see no
+ SSE4.2, AES, PCLMUL or SHA, and programs that require them don't start.
+ Fill ID_AA64PFR0/1, ISAR0/1/2 and MMFR1/2 from macOS's
+ hw.optional.arm.FEAT_* sysctls; fields it doesn't report stay zero ("not
+ implemented"). MIDR_EL1 and CTR_EL0 are left out rather than guessed
+ (FEX falls back to its defaults for them). Compiled only for arm64 macOS:
+ nothing changes on x86_64.
+Programs: none known by name; x86 programs on arm64 that require SSE4.2
+ or AES, under FEX
+Seen on: macOS 27.2.1 (M1 Max): an x86_64 and an i686 program under FEX
+ 2611.1 saw none of SSE4.2, AES, PCLMUL and SHA in CPUID
+Status: 11.23: 2026-12-04: written; as a diff on an arm64 experiment build
+ of macfixes 11.23 with FEX (macOS 27.2.1, 2026-12-03), x86 programs saw
+ SSE4.2, AES, PCLMUL and SHA; the registers are written when the session
+ starts (wineserver must restart to see a change); not yet in a build
+
+diff --git a/dlls/ntdll/unix/system.c b/dlls/ntdll/unix/system.c
+index 83084b8..6e5d2cf 100644
+--- a/dlls/ntdll/unix/system.c
++++ b/dlls/ntdll/unix/system.c
+@@ -2121,6 +2121,93 @@ static DWORD get_core_id_regs_arm64( struct smbios_wine_id_reg_value_arm64 *regs
+     return regidx;
+ }
+ 
++#elif defined(__APPLE__)
++
++/* macOS traps EL0 reads of the ID registers (MIDR_EL1 and CTR_EL0 too), so describe
++ * the CPU from the hw.optional.arm.FEAT_* sysctls instead. Each field is set to the
++ * value that the features macOS reports imply; fields it doesn't report stay zero,
++ * which reads as "not implemented". MIDR_EL1 and CTR_EL0 are left out rather than
++ * guessed: x86 emulators such as FEX read their host's features from these values,
++ * and fall back to their own defaults for a register that's missing. */
++static DWORD get_core_id_regs_arm64( struct smbios_wine_id_reg_value_arm64 *regs,
++                                     WORD logical_thread_id )
++{
++    static const struct
++    {
++        WORD reg;           /* as in the "CP xxxx" values */
++        BYTE shift;         /* the field's lowest bit */
++        BYTE value;         /* the field's value when the feature is there */
++        const char *feature;
++    }
++    fields[] =
++    {
++        { 0x4020, 16, 1, "FEAT_FP16" },     /* ID_AA64PFR0_EL1.FP */
++        { 0x4020, 20, 1, "FEAT_FP16" },     /* ID_AA64PFR0_EL1.AdvSIMD */
++        { 0x4020, 48, 1, "FEAT_DIT" },
++        { 0x4020, 56, 1, "FEAT_CSV2" },
++        { 0x4020, 60, 1, "FEAT_CSV3" },
++        { 0x4021,  0, 1, "FEAT_BTI" },      /* ID_AA64PFR1_EL1.BT */
++        { 0x4021,  4, 1, "FEAT_SSBS" },
++        { 0x4030,  4, 1, "FEAT_AES" },      /* ID_AA64ISAR0_EL1.AES */
++        { 0x4030,  4, 2, "FEAT_PMULL" },
++        { 0x4030,  8, 1, "FEAT_SHA1" },
++        { 0x4030, 12, 1, "FEAT_SHA256" },   /* .SHA2 */
++        { 0x4030, 12, 2, "FEAT_SHA512" },
++        { 0x4030, 16, 1, "FEAT_CRC32" },
++        { 0x4030, 20, 2, "FEAT_LSE" },      /* .Atomic */
++        { 0x4030, 28, 1, "FEAT_RDM" },
++        { 0x4030, 32, 1, "FEAT_SHA3" },
++        { 0x4030, 44, 1, "FEAT_DotProd" },  /* .DP */
++        { 0x4030, 48, 1, "FEAT_FHM" },
++        { 0x4030, 52, 1, "FEAT_FlagM" },    /* .TS */
++        { 0x4030, 52, 2, "FEAT_FlagM2" },
++        { 0x4030, 60, 1, "FEAT_RNG" },      /* .RNDR */
++        { 0x4031,  0, 1, "FEAT_DPB" },      /* ID_AA64ISAR1_EL1.DPB */
++        { 0x4031,  0, 2, "FEAT_DPB2" },
++        { 0x4031, 12, 1, "FEAT_JSCVT" },
++        { 0x4031, 16, 1, "FEAT_FCMA" },
++        { 0x4031, 20, 1, "FEAT_LRCPC" },
++        { 0x4031, 20, 2, "FEAT_LRCPC2" },
++        { 0x4031, 20, 3, "FEAT_LRCPC3" },
++        { 0x4031, 32, 1, "FEAT_FRINTTS" },
++        { 0x4031, 36, 1, "FEAT_SB" },
++        { 0x4031, 40, 1, "FEAT_SPECRES" },
++        { 0x4031, 44, 1, "FEAT_BF16" },
++        { 0x4031, 44, 2, "FEAT_EBF16" },
++        { 0x4031, 52, 1, "FEAT_I8MM" },
++        { 0x4032,  0, 2, "FEAT_WFxT" },     /* ID_AA64ISAR2_EL1.WFxT */
++        { 0x4032,  4, 1, "FEAT_RPRES" },
++        { 0x4032, 16, 1, "FEAT_MOPS" },
++        { 0x4032, 52, 1, "FEAT_CSSC" },
++        { 0x4039, 44, 1, "FEAT_AFP" },      /* ID_AA64MMFR1_EL1.AFP */
++        { 0x403a, 32, 1, "FEAT_LSE2" },     /* ID_AA64MMFR2_EL1.AT */
++    };
++    /* ID_AA64PFR0_EL1 starts with EL0 and EL1 AArch64 only, and FP and AdvSIMD
++     * implemented (zero) */
++    static const struct { WORD reg; UINT64 base; } ids[] =
++    {
++        { 0x4020, 0x11 }, { 0x4021 }, { 0x4030 }, { 0x4031 }, { 0x4032 }, { 0x4039 }, { 0x403a },
++    };
++    DWORD i, j;
++
++    for (i = 0; i < ARRAY_SIZE(ids); i++)
++    {
++        UINT64 value = ids[i].base;
++
++        for (j = 0; j < ARRAY_SIZE(fields); j++)
++        {
++            UINT64 field;
++
++            if (fields[j].reg != ids[i].reg || !has_feature( fields[j].feature )) continue;
++            field = (value >> fields[j].shift) & 0xf;
++            if (fields[j].value > field)
++                value = (value & ~(0xfull << fields[j].shift)) | (UINT64)fields[j].value << fields[j].shift;
++        }
++        regs[i] = (struct smbios_wine_id_reg_value_arm64){ ids[i].reg, value };
++    }
++    return i;
++}
++
+ #else
+ 
+ static DWORD get_core_id_regs_arm64( struct smbios_wine_id_reg_value_arm64 *regs,

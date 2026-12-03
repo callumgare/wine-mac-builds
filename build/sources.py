@@ -11,6 +11,8 @@ specific to this build:
   recipe/                 this repo's tracked files, as built (the scripts
                           that control compiling and installing)
   macports/<port>/        each bundled port's Portfile and its files/
+  components/<name>/      each bundled component's source as built from
+                          (components.sh), and our patches to it
   SOURCES.json            every component's source: name, version, licence,
                           sha256, upstream URLs and our copy
 
@@ -188,6 +190,35 @@ for c in info["components"]:
     components.append({
         "name": name, "version": version, "license_macports": c.get("license_macports"),
         "from": "MacPorts", "port_dir": f"macports/{name}/", "ports_tree": tree, "files": files,
+    })
+
+# --- Components the flavour bundles (components.sh) ------------------------------
+# Built from a git commit and submodules, so there's no upstream tarball to
+# point at: the source as fetched (components.sh archives it the same way
+# every time) goes in the asset, with our patches beside it.
+for cj in sorted((W / "components").glob("*/component.json")):
+    c = json.loads(cj.read_text())
+    d = S / "components" / c["id"]
+    d.mkdir(parents=True)
+    archive = cj.parent / c["source"]["archive"]
+    shutil.copy(archive, d / archive.name)
+    rels = []
+    for p in c["patches"]:
+        (d / "patches").mkdir(exist_ok=True)
+        shutil.copy(ROOT / p["file"], d / "patches" / f"{p['name']}.patch")
+        rels.append(f"components/{c['id']}/patches/{p['name']}.patch")
+    if rels:
+        (d / "patches" / "series").write_text(
+            "# Applied in this order, each with `patch -p1` from the top of the source folder.\n"
+            + "".join(r.rsplit("/", 1)[1] + "\n" for r in rels))
+    components.append({
+        "name": c["name"], "version": c["version"], "license": c["license"],
+        "from": "built from source with the build",
+        "source": {"git": c["source"]["git"], "commit": c["source"]["commit"],
+                   "submodules": c["source"]["submodules"]},
+        "files": [{"name": archive.name, "sha256": sha256(d / archive.name),
+                   "path": f"components/{c['id']}/{archive.name}"}],
+        "patches": rels,
     })
 
 # --- Prebuilt add-ons -----------------------------------------------------------

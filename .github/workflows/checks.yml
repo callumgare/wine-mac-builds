@@ -2,7 +2,8 @@
 #
 # Quick checks that need no Mac: every patch header follows
 # patches/README.md, and so do the patch sets' layout, the flavours' sets and
-# versions, and the regression tests' Guards (build/patch_header.py). Then
+# versions, and the regression tests' Guards (build/patch_header.py), and so
+# do the components' patches (build/components.py). Then
 # every flavour's patches are applied to every version it lists at fuzz 0,
 # as builds apply them, and each dependency between patches that
 # tools/patch deps finds must be in the patch's Expects before it
@@ -16,10 +17,12 @@ on:
   push:
     paths:
       - patches/**
+      - components/**
       - flavours/**
       - inputs/**
       - tests/regress/**
       - build/patch_header.py
+      - build/components.py
       - build/patches.py
       - build/compile.sh
       - build/manifest.py
@@ -33,10 +36,12 @@ on:
   pull_request:
     paths:
       - patches/**
+      - components/**
       - flavours/**
       - inputs/**
       - tests/regress/**
       - build/patch_header.py
+      - build/components.py
       - build/patches.py
       - build/compile.sh
       - build/manifest.py
@@ -60,6 +65,8 @@ jobs:
           persist-credentials: false
       - name: Check patch headers
         run: python3 build/patch_header.py
+      - name: Check the components' patch headers and the flavours' lists
+        run: python3 build/components.py check
 
   patch-apply:
     runs-on: ubuntu-latest

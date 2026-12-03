@@ -57,12 +57,21 @@ patches names it in its `Feature` key, and
 whether the feature works. BUILD-INFO records the status for the build's
 version.
 
-**Flavour.** A source plus the patch sets applied to it. Flavours built
-from the same source are configured and packaged the same way, so their
-patch sets are the only difference between them.
+**Flavour.** A source plus the patch sets applied to it, and the
+components it bundles. Flavours built from the same source are configured
+and packaged the same way, so their patch sets and components are the only
+differences between them.
 `wine` is WineHQ's release with only what's needed to build and package
 it; other flavours have their own names (`macfixes`). Each flavour is
 defined in `flavours/`.
+
+**Component.** Software a flavour bundles with Wine and builds from source
+with it, per platform and Wine version (`BUNDLE_<arch>_<version>` in the
+flavour file): FEX on arm64, for one. Each version is pinned in
+`components/<name>/<version>.sh`, and our changes to it are patches in
+`components/<name>/patches/` (components/README.md). Not the libraries the
+toolchain builds and packaging bundles (MacPorts ports, MoltenVK,
+GStreamer), though BUILD-INFO.json lists those as components too.
 
 ## What gets published
 

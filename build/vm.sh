@@ -58,7 +58,7 @@ case "$1" in
         export WMB_QUICK
         load_build_inputs "${2:?flavour}" "${3:?version}"
         tc_id="$TOOLCHAIN" ;;
-    build|compile|package|smoke|regress|manifest|archive)
+    build|compile|components|package|smoke|regress|manifest|archive)
         load_build_inputs "${2:?flavour}" "${3:?version}"
         tc_id="$TOOLCHAIN" ;;
     *) die "vm: don't know which image '$1' needs" ;;

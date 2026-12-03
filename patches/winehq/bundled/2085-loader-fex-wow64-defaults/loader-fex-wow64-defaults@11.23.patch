@@ -1,0 +1,37 @@
+SPDX-License-Identifier: LGPL-2.1-or-later
+Summary: Name FEX's DLLs as the x86 and x86_64 emulators on arm64
+Category: cpu
+Kind: feature
+Origin: wine-mac-builds
+  Version: 11.23
+Upstream: no
+Why: For components.sh's FEX. On arm64, Wine runs 32-bit x86 programs with
+ the DLL named by HKLM\Software\Microsoft\Wow64\x86, and x86_64 code with
+ the one named by Wow64\amd64. wine.inf names xtajit.dll and xtajit64.dll,
+ which Wine's builds don't provide, so neither kind of program runs. Name
+ libwow64fex.dll and libarm64ecfex.dll, which the build bundles in
+ lib/wine/aarch64-windows. Only [CurrentVersionWow64.ntarm64] changes, so
+ on x86_64 the patch changes share/wine/wine.inf's bytes and nothing else.
+ The values are added without overwriting (flag 2): a prefix made by a
+ build without FEX keeps what it has, and a user's own choice stays.
+Programs: none known; every x86 program on arm64
+Status: 11.23: 2026-12-04: written; the same values set in the registry
+ ran x86 and x86_64 programs in the arm64 experiment (2026-12-03); not
+ yet in a build
+
+diff --git a/loader/wine.inf.in b/loader/wine.inf.in
+index 3ca8f7b..32ab3e4 100644
+--- a/loader/wine.inf.in
++++ b/loader/wine.inf.in
+@@ -401,9 +401,9 @@ HKLM,%CurrentVersion%,"ProgramFilesDir (x86)",,"%16426%"
+ HKLM,%CurrentVersion%,"CommonFilesDir (x86)",,"%16428%"
+ HKLM,%CurrentVersion%,"ProgramFilesDir (Arm)",,"C:\Program Files (Arm)"
+ HKLM,%CurrentVersion%,"CommonFilesDir (Arm)",,"C:\Program Files (Arm)\Common Files"
+-HKLM,Software\Microsoft\Wow64\amd64,,2,"xtajit64.dll"
++HKLM,Software\Microsoft\Wow64\amd64,,2,"libarm64ecfex.dll"
+ HKLM,Software\Microsoft\Wow64\arm,,2,"wowarmhw.dll"
+-HKLM,Software\Microsoft\Wow64\x86,,2,"xtajit.dll"
++HKLM,Software\Microsoft\Wow64\x86,,2,"libwow64fex.dll"
+ 
+ [CurrentVersionWow64.ntx86]
+ HKLM,%CurrentVersion%,"ProgramFilesDir (x86)",,"%16422%"

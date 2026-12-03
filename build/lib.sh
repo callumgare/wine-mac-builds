@@ -200,12 +200,15 @@ download_verified() {
     echo "$dest"
 }
 
-# git_checkout <repo url> <commit sha> <dest>: a commit id is a content hash,
-# so pinning by commit is as strong as pinning a tarball by sha256.
+# git_checkout <repo url> <commit sha> <dest> [<submodule path>...]: a
+# commit id is a content hash, so pinning by commit is as strong as pinning
+# a tarball by sha256. The submodules named are checked out at the commits
+# that commit records, which pins them as strongly.
 git_checkout() {
-    local url="$1" commit="$2" dest="$3"
+    local url="$1" commit="$2" dest="$3"; shift 3
     [[ ${#commit} -eq 40 ]] || die "git_checkout: pin a full 40-character commit for $url"
-    if [[ -d "$dest/.git" ]] && [[ "$(git -C "$dest" rev-parse HEAD)" == "$commit" ]]; then
+    if [[ -d "$dest/.git" ]] && [[ "$(git -C "$dest" rev-parse HEAD)" == "$commit" ]] &&
+        { [[ $# -eq 0 ]] || ! git -C "$dest" submodule status -- "$@" | grep -q '^[-+U]'; }; then
         return
     fi
     rm -rf "$dest"
@@ -214,6 +217,12 @@ git_checkout() {
     git -C "$dest" fetch --quiet --depth 1 "$url" "$commit"
     git -C "$dest" -c advice.detachedHead=false checkout --quiet FETCH_HEAD
     [[ "$(git -C "$dest" rev-parse HEAD)" == "$commit" ]] || die "checkout of $url isn't $commit"
+    if [[ $# -gt 0 ]]; then
+        git -C "$dest" submodule --quiet update --init --depth 1 -- "$@" ||
+            die "couldn't check out $url's submodules $*"
+        ! git -C "$dest" submodule status -- "$@" | grep -q '^[-+U]' ||
+            die "$url's submodules aren't at the commits $commit records"
+    fi
 }
 
 # Load a flavour and the pinned inputs for one version of it. The sources
@@ -248,8 +257,18 @@ load_build_inputs() {
     esac
     local platforms
     platforms="$(flavour_platforms "$version")"
-    [[ " $platforms " == *" $WMB_ARCH "* ]] ||
-        die "$flavour $version isn't built for $WMB_ARCH (PLATFORMS_${version//[.-]/_} in $f: $platforms)"
+    if [[ " $platforms " != *" $WMB_ARCH "* ]]; then
+        # WMB_UNLISTED_PLATFORM=1 builds it anyway, to test a platform before
+        # the flavour lists it; never in CI, whose builds are released.
+        [[ ${WMB_UNLISTED_PLATFORM:-} == 1 && -z ${GITHUB_ACTIONS:-} ]] ||
+            die "$flavour $version isn't built for $WMB_ARCH (PLATFORMS_${version//[.-]/_} in $f: $platforms)"
+        warn "$flavour $version isn't built for $WMB_ARCH ($platforms); building it anyway (WMB_UNLISTED_PLATFORM)"
+    fi
+    # The components the flavour bundles on this platform at this version
+    # (components/README.md): BUNDLE_<arch>_<version>=(name:version ...).
+    local bvar="BUNDLE_${WMB_ARCH}_${version//[.-]/_}"
+    BUNDLE=()
+    eval "if [[ -n \${$bvar+x} ]]; then BUNDLE=(\"\${$bvar[@]}\"); fi"
     export WMB_ARCH
     # arm64 builds use the inputs file's arm64 toolchain.
     if [[ "$WMB_ARCH" == arm64 ]]; then
