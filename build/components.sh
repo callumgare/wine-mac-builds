@@ -147,7 +147,11 @@ build_dxmt() {
     local dest="$INSTALL/lib/dxmt"
     rm -rf "$dest"
     export MACOSX_DEPLOYMENT_TARGET="$DEPLOYMENT_TARGET"
-    # The Mac side: Xcode's clang, as for Wine's own Unix side.
+    # The Mac side: Xcode's clang, as for Wine's own Unix side. No
+    # objc_msgSend selector stubs: winemetal_unix.c also calls objc_msgSend
+    # directly, so ld gives the symbol two GOT slots and picks one for the
+    # stubs at random, and winemetal.so came out different from build to
+    # build (one word in each stub). Without them there's one slot.
     native="$TMPDIR/dxmt-native.txt"
     cat > "$native" <<EOF
 [binaries]
@@ -157,8 +161,9 @@ objc = '/usr/bin/clang'
 strip = '/usr/bin/strip'
 
 [built-in options]
-c_args = ['-ffile-prefix-map=$S=$map']
-cpp_args = ['-ffile-prefix-map=$S=$map']
+c_args = ['-ffile-prefix-map=$S=$map', '-fno-objc-msgsend-selector-stubs']
+cpp_args = ['-ffile-prefix-map=$S=$map', '-fno-objc-msgsend-selector-stubs']
+objc_args = ['-ffile-prefix-map=$S=$map', '-fno-objc-msgsend-selector-stubs']
 EOF
     for t in arm64x i386; do
         case $t in
