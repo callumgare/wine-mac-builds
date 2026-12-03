@@ -50,6 +50,7 @@ source "$(dirname "$0")/lib.sh"
 if [[ ${1:-} == --tree ]]; then
     [[ $# -eq 2 ]] || die "usage: regress.sh --tree <release dir>"
     T="$(cd "$2" && pwd)"
+    TREE_GIVEN=1
     [[ -x "$T/bin/wine" && -f "$T/BUILD-INFO.json" ]] || die "$T isn't an unpacked release (no bin/wine or BUILD-INFO.json)"
     read -r FLAVOUR VERSION BUILD_ID WMB_ARCH < <(/usr/bin/python3 -I -c '
 import json, sys
@@ -92,6 +93,14 @@ case "$WMB_ARCH" in
 esac
 
 rm -rf "$LOG"; mkdir -p "$LOG"
+# A build's own run tests an APFS clone of its tree, as smoke.sh does:
+# archive.sh is writing the tree's archives meanwhile and fails if anything
+# in it changes, and macOS adds com.apple.macl to an app bundle the first
+# time it runs (arm64's wine.app; wine 11.23 arm64, 2026-12-04).
+if [[ -z ${TREE_GIVEN:-} ]]; then
+    cp -cR "$T" "$LOG/tree" 2>/dev/null || { rm -rf "$LOG/tree"; cp -R "$T" "$LOG/tree"; }
+    T="$LOG/tree"
+fi
 export WINEPREFIX="$LOG/prefix" WINEDEBUG=-all WINEDLLOVERRIDES="winedbg.exe=d;mscoree=;mshtml="
 unset WINEARCH WINEDLLPATH WINELOADER DYLD_LIBRARY_PATH DYLD_FALLBACK_LIBRARY_PATH
 
