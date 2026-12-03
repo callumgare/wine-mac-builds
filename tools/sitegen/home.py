@@ -10,6 +10,28 @@ from .markup import el, inline
 from .parts import date, flavour_class
 
 
+
+def _vkey(v):
+    return [int(x) for x in v.split(".")]
+
+
+def platform_summary(d, mins):
+    """The platforms any build has, with each one's earliest minimum macOS."""
+    per = {}
+    for b in d.builds.values():
+        for p, e in b["platforms"].items():
+            if e.get("minimum_macos"):
+                per.setdefault(p, set()).add(e["minimum_macos"])
+    arm = per.get("macos-arm64")
+    if not arm:
+        return el("div", el("h3", f"macOS {mins[0] if mins else '10.15'} and later"),
+                  el("p", "x86_64. Runs on Apple silicon under Rosetta 2."))
+    x86 = sorted(per.get("macos-x86_64", {"10.15"}), key=_vkey)[0]
+    arm = sorted(arm, key=_vkey)[0]
+    return el("div", el("h3", f"macOS {x86} and later"),
+              el("p", "x86_64, which runs on Apple silicon under Rosetta 2. "
+                      f"Newer versions are also built for arm64, which needs macOS {arm}."))
+
 def flavour_lines(d):
     """[(name, status, one-line description, uses)] for every flavour, built
     ones first in content.toml's order."""
@@ -86,8 +108,7 @@ def render(site, d):
                                                                el("code", "share/"), ", with no app wrapper.")),
                el("div", el("h3", "Everything bundled"),
                   el("p", "MoltenVK, the Vulkan loader, GStreamer, Gecko, Mono and the libraries Wine loads.")),
-               el("div", el("h3", f"macOS {mins[0] if mins else '10.15'} and later"),
-                  el("p", "x86_64. Runs on Apple silicon under Rosetta 2.")),
+               platform_summary(d, mins),
                class_="pack-sum"),
             el("a", "Names, contents and release files ", el("span", "→"), class_="more", href="/packaging/")]
     body = [hero, goals, wrap(*lb), wrap(*flv), wrap(*pack)]
