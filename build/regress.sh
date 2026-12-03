@@ -115,12 +115,19 @@ sets = [s["name"] for s in d.get("patch_sets", [])]
 if not base:
     fl = patches.flavour(d["flavour"])
     base, sets = fl["base"], fl["sets"]
-print(" ".join(p.name for p in patches.load(base) if p.set in sets))
+names = [p.name for p in patches.load(base) if p.set in sets]
+# Components the build bundles (components.sh), as <id>: and each of their
+# patches as <id>:<patch>, which a test can name in Needs and Guards.
+for c in d.get("components", []):
+    if c.get("id"):
+        names.append(c["id"] + ":")
+        names += [c["id"] + ":" + p["name"] for p in c.get("patches", [])]
+print(" ".join(names))
 PY
 ) "
 
 # guarded <patch names...>: does this build's flavour take any of them (or
-# are there none)?
+# are there none)? <component>:<patch> names a component's patch.
 guarded() {
     local n
     [[ $# -eq 0 ]] && return 0
@@ -168,10 +175,26 @@ for src in "$WMB_ROOT"/tests/regress/*.c "$WMB_ROOT"/tests/regress/*.sh; do
     read -r -a envs <<< "$(header "$src" Env)"
     read -r -a wrapper <<< "$(header "$src" Wrapper)"
     read -r -a screenshot <<< "$(header "$src" Screenshot)"
+    read -r -a platforms <<< "$(header "$src" Platforms)"
+    read -r -a needs <<< "$(header "$src" Needs)"
     want_log="$(header "$src" Log)"
 
     if [[ -z ${WMB_REGRESS_ALL:-} ]] && { ! guarded ${guards[@]+"${guards[@]}"} || ! matches "$VERSION" ${versions[@]+"${versions[@]}"}; }; then
         continue  # not meant for this build; not worth a line
+    fi
+    # Platforms: the builds it's for (x86_64 for a Rosetta test); Needs: the
+    # components it needs the build to bundle. Neither is skipped by
+    # WMB_REGRESS_ALL: the test can't run without them.
+    if ! matches "$WMB_ARCH" ${platforms[@]+"${platforms[@]}"}; then
+        continue
+    fi
+    missing=""
+    for n in ${needs[@]+"${needs[@]}"}; do
+        [[ $EXPECTED == *" $n: "* ]] || missing+=" $n"
+    done
+    if [[ -n $missing ]]; then
+        [[ -z ${WMB_REGRESS_ONLY:-} ]] || log "regress: $name: skipped (the build doesn't bundle$missing)"
+        continue
     fi
     if [[ ${WMB_REGRESS_GL:-} == only && ${wrapper[0]:-} != needs-opengl ]]; then
         continue

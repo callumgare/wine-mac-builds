@@ -34,7 +34,7 @@ __attribute__((constructor)) static void loaded(void)
     if (f) { fprintf(f, "loaded in %d\n", (int)getpid()); fclose(f); }
 }
 EOF
-xcrun clang -arch x86_64 -dynamiclib -o "$OUT/plug.dylib" "$OUT/plug.c" ||
+xcrun clang -arch "${WMB_ARCH:-x86_64}" -dynamiclib -o "$OUT/plug.dylib" "$OUT/plug.c" ||
     { echo "winemac-plugins: couldn't build the test plugin"; exit 1; }
 
 export WMB_PLUGIN_MARK="$OUT/mark" WINEDEBUG=err+all

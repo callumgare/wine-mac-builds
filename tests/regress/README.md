@@ -162,7 +162,9 @@ run it:
 
     /* SPDX-License-Identifier: LGPL-2.1-or-later
      *
-     * Arch: i686                   i686 and/or x86_64; each is a separate run (default i686)
+     * Arch: i686                   i686, x86_64 and/or aarch64; each is a separate run (default i686)
+     * Platforms: x86_64            only on builds for these platforms (default all)
+     * Needs: fex                   only on builds that bundle these components
      * Versions: 11.*               only for these Wine versions (default all)
      * Timeout: 30                  seconds (default 60)
      * Libs: -lgdi32                extra linker flags
@@ -184,6 +186,16 @@ Several names in `Guards` mean any of them: the test runs when the
 flavour takes any one, and a failure can come from any of them. The
 checker warns about a `fix` or `workaround` patch that no test's `Guards`
 names, unless its header gives a `No test` reason.
+
+`Arch` is the test program's architecture. A build runs only the ones it
+can: an x86_64 build i686 and x86_64 programs; an arm64 build aarch64 ones,
+and i686 and x86_64 ones only when it bundles FEX. A test with none it can
+run is skipped. `Platforms` limits a test to builds for those platforms
+(`x86_64` for a test of Rosetta 2), and `Needs` to builds that bundle
+those components (components/README.md); `WMB_REGRESS_ALL` doesn't lift
+either. `Guards` can name a component's patch as `<component>:<patch>`
+(`fex:moffs-fault-rip`): the test then runs on builds that bundle that
+component with that patch.
 
 `Fails without on` records where the test was last seen to fail on a
 build without the fix: the build, then `macOS <version>`, the Mac and the

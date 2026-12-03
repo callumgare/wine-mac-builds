@@ -7,13 +7,15 @@
 # Skips the test (77) when there's no C compiler for the Mac.
 set -e
 src="$(dirname "$0")/mono-output.c"
-lib="${TMPDIR:-/tmp}/wmb-mono-output-$(/sbin/md5 -q "$src").dylib"
+# For the build's platform (regress.sh exports WMB_ARCH).
+arch="${WMB_ARCH:-x86_64}"
+lib="${TMPDIR:-/tmp}/wmb-mono-output-$arch-$(/sbin/md5 -q "$src").dylib"
 if [[ ! -f $lib ]]; then
     if ! /usr/bin/xcrun --find clang >/dev/null 2>&1; then
         echo "mono-output: skipped (no Mac C compiler; install the Xcode command line tools)"
         exit 77
     fi
-    /usr/bin/xcrun clang -arch x86_64 -O2 -dynamiclib -framework CoreAudio -o "$lib.$$" "$src"
+    /usr/bin/xcrun clang -arch "$arch" -O2 -dynamiclib -framework CoreAudio -o "$lib.$$" "$src"
     mv -f "$lib.$$" "$lib"
 fi
 DYLD_INSERT_LIBRARIES="$lib" exec "$@"

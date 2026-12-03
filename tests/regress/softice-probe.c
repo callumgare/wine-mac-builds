@@ -13,9 +13,10 @@
  * is waiting on the child, so the game never starts. The fix steps over
  * the two interrupts in that code segment, as 9x would.
  *
- * Passes when both run without an exception and leave AX alone (SoftICE
- * would answer the int 68h probe with AX = F386h). A vectored handler
- * records any exception and steps over the instruction.
+ * Skipped where 32-bit code runs in NT's segment (FEX on arm64), which
+ * never takes this path. Passes when both run without an exception and
+ * leave AX alone (SoftICE would answer the int 68h probe with AX = F386h).
+ * A vectored handler records any exception and steps over the instruction.
  */
 
 #include <windows.h>
@@ -50,6 +51,13 @@ int main(void)
 
     __asm__ volatile("movw %%cs, %0" : "=r"(cs));
     printf("softice-probe: cs %#x\n", cs);
+    /* In NT's code segment (FEX's WoW64 on arm64 runs 32-bit code there)
+     * Armadillo takes its NT path and never probes: nothing to test. */
+    if (cs == 0x23)
+    {
+        printf("softice-probe: skipped (cs is NT's 0x23)\n");
+        return 77;
+    }
     AddVectoredExceptionHandler(1, handler);
 
     eax = 0x4300;

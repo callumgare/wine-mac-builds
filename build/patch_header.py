@@ -682,8 +682,21 @@ def check_tree():
                 if m:
                     for n in m.group(1).split():
                         guarded.add(n)
-                        if n not in known:
+                        comp, colon, cp = n.partition(":")
+                        if colon:
+                            # A component's patch (components/README.md).
+                            if not list((P.ROOT / "components" / comp / "patches").glob(f"[0-9][0-9][0-9][0-9]-{cp}")):
+                                err(t.relative_to(P.ROOT), f"Guards names {n}, which isn't a patch of component {comp}")
+                        elif n not in known:
                             err(t.relative_to(P.ROOT), f"Guards names {n}, which isn't a patch")
+                m = re.match(r"^(?: \*|#) Needs: (.*)$", line)
+                if m:
+                    for n in m.group(1).split():
+                        if not (P.ROOT / "components" / n).is_dir():
+                            err(t.relative_to(P.ROOT), f"Needs names {n}, which isn't a component (components/)")
+                m = re.match(r"^(?: \*|#) Platforms: (.*)$", line)
+                if m and not set(m.group(1).split()) <= {"x86_64", "arm64"}:
+                    err(t.relative_to(P.ROOT), "Platforms lists x86_64 and/or arm64")
                 m = re.match(r"^(?: \*|#) Fails without on: (.*)$", line)
                 if m:
                     for entry in m.group(1).split("; "):

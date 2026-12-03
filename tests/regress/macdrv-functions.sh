@@ -13,6 +13,7 @@
 # when nm (from the Xcode command line tools) isn't there to look.
 
 so="$T/lib/wine/x86_64-unix/winemac.so"
+[[ -f $so ]] || so="$T/lib/wine/aarch64-unix/winemac.so"
 if ! syms="$(nm -gU "$so" 2>/dev/null)"; then
     echo "macdrv-functions: skipped: nm can't read $so (no Xcode command line tools?)"
     exit 77

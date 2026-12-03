@@ -256,7 +256,7 @@ for cj in sorted((W / "components").glob("*/component.json")):
         shutil.copytree(lic, licenses_dir / c["name"])
     else:
         missing_licenses.append(c["name"])
-    components.append({"name": c["name"], "version": c["version"], "license": c["license"],
+    components.append({"name": c["name"], "id": c["id"], "version": c["version"], "license": c["license"],
                        "from": "built from source with the build (build/components.sh)",
                        "homepage": c["homepage"], "source": c["source"],
                        "parts": c["submodules_in_files"], "installed": c["files"],

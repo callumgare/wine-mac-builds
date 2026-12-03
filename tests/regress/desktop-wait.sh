@@ -22,11 +22,14 @@
 # real driver). Skipped without a mingw compiler on PATH.
 
 cc=
-for c in x86_64-w64-mingw32-clang x86_64-w64-mingw32-gcc; do
+# The driver loads into explorer, a 64-bit program: x86_64, or aarch64 on
+# an arm64 build.
+a=x86_64; [[ ${WMB_ARCH:-x86_64} == x86_64 ]] || a=aarch64
+for c in $a-w64-mingw32-clang $a-w64-mingw32-gcc; do
     command -v "$c" >/dev/null && { cc="$c"; break; }
 done
 if [[ -z $cc ]]; then
-    echo "desktop-wait: skipped: no x86_64 mingw compiler on PATH"
+    echo "desktop-wait: skipped: no $a mingw compiler on PATH"
     exit 77
 fi
 
