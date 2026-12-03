@@ -405,6 +405,41 @@ EOF
     mv "$SRC/GStreamer.framework" "$TC/Library/Frameworks/"
     group_end
 
+    # --- LLVM for DXMT -------------------------------------------------------
+    # DXMT's winemetal.so converts shaders with LLVM's core libraries, linked
+    # in statically, at the version DXMT pins. Built as DXMT's CI builds it
+    # (no targets, no tools, assertions on), with no optional dependencies,
+    # so winemetal.so links nothing beyond macOS. Its source path is mapped
+    # out of the assertion messages that end up in winemetal.so.
+    if [[ -n "${DXMT_LLVM_URL:-}" && ! -f "$TC/libexec/llvm-dxmt/.complete" ]]; then
+    group_start "LLVM $DXMT_LLVM_VERSION for DXMT"
+    L="$SRC/llvm-dxmt"
+    rm -rf "$L" "$TC/libexec/llvm-dxmt"; mkdir -p "$L"
+    top="llvm-project-$DXMT_LLVM_VERSION.src"
+    tar -xJf "$(fetch "$DXMT_LLVM_URL" "$DXMT_LLVM_SHA256")" -C "$L" --strip-components 1 \
+        "$top/llvm" "$top/cmake" "$top/third-party"
+    (
+        export MACOSX_DEPLOYMENT_TARGET="$DEPLOYMENT_TARGET"
+        cmake -S "$L/llvm" -B "$L/build" -G Ninja -DCMAKE_MAKE_PROGRAM="$TC/bin/ninja" \
+            -DCMAKE_C_COMPILER=/usr/bin/clang -DCMAKE_CXX_COMPILER=/usr/bin/clang++ \
+            -DCMAKE_INSTALL_PREFIX="$TC/libexec/llvm-dxmt" -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_OSX_ARCHITECTURES="$TOOLCHAIN_ARCH" -DLLVM_HOST_TRIPLE="$TOOLCHAIN_ARCH-apple-darwin" \
+            -DCMAKE_C_FLAGS="-ffile-prefix-map=$L=/wmb/llvm-dxmt" \
+            -DCMAKE_CXX_FLAGS="-ffile-prefix-map=$L=/wmb/llvm-dxmt -D_LIBCPP_KEEP_TRANSITIVE_INCLUDES_LLVM23" \
+            -DLLVM_TARGETS_TO_BUILD="" -DLLVM_ENABLE_ASSERTIONS=On -DLLVM_BUILD_TOOLS=Off \
+            -DLLVM_INCLUDE_TESTS=Off -DLLVM_INCLUDE_BENCHMARKS=Off -DLLVM_INCLUDE_EXAMPLES=Off \
+            -DLLVM_ENABLE_ZLIB=Off -DLLVM_ENABLE_ZSTD=Off -DLLVM_ENABLE_LIBXML2=Off -DLLVM_ENABLE_TERMINFO=Off \
+            -DLLVM_VERSION_PRINTER_SHOW_HOST_TARGET_INFO=Off
+        "$TC/bin/ninja" -C "$L/build" install
+    ) > "$SRC/llvm-dxmt.log" 2>&1 || { tail -30 "$SRC/llvm-dxmt.log" >&2; die "LLVM for DXMT failed to build ($SRC/llvm-dxmt.log)"; }
+    cp "$L/llvm/LICENSE.TXT" "$TC/libexec/llvm-dxmt/"
+    mkdir -p "$TC/share/wmb/licenses/llvm-dxmt"
+    cp "$L/llvm/LICENSE.TXT" "$TC/share/wmb/licenses/llvm-dxmt/"
+    rm -rf "$L"
+    touch "$TC/libexec/llvm-dxmt/.complete"
+    group_end
+    fi
+
     # --- What's in it --------------------------------------------------------
     mkdir -p "$TC/share/wmb"
     {
@@ -432,6 +467,9 @@ EOF
         echo "gstreamer: $GSTREAMER_VERSION $GSTREAMER_PKG_SHA256 $GSTREAMER_DEVEL_PKG_SHA256 (freedesktop.org packages, thinned to $TOOLCHAIN_ARCH)"
         else
         echo "gstreamer: $GSTREAMER_VERSION $GSTREAMER_SHA256"
+        fi
+        if [[ -n "${DXMT_LLVM_URL:-}" ]]; then
+        echo "llvm_dxmt: $DXMT_LLVM_VERSION $DXMT_LLVM_SHA256 (libexec/llvm-dxmt)"
         fi
         echo "ports:"
         sed 's/^/  /' "$SRC/ports-installed.txt"

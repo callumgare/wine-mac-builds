@@ -190,7 +190,18 @@ download_verified() {
     mkdir -p "$(dirname "$dest")"
     tmp="$dest.part"
     log "Downloading $label"
-    curl --fail --location --silent --show-error --retry 3 --output "$tmp" "$@"
+    # Large files from slow servers can break off mid-stream (curl 92, an
+    # HTTP/2 stream reset: gstreamer.freedesktop.org, 2026-12-04), which
+    # curl's --retry alone doesn't retry. Retry any error, resuming the
+    # partial file; the sha256 check below catches a bad join.
+    local try=1
+    rm -f "$tmp"
+    until curl --fail --location --silent --show-error --retry 3 --retry-all-errors \
+            --continue-at - --output "$tmp" "$@"; do
+        [[ $try -lt 5 ]] || { rm -f "$tmp"; die "couldn't download $label"; }
+        warn "download of $label broke off; resuming (attempt $((try + 1)) of 5)"
+        try=$((try + 1)); sleep 5
+    done
     got="$(sha256_of "$tmp")"
     if [[ "$got" != "$sha" ]]; then
         rm -f "$tmp"

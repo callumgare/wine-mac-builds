@@ -109,3 +109,11 @@ GSTREAMER_DEVEL_PKG_URL="https://gstreamer.freedesktop.org/data/pkg/osx/1.28.1/g
 GSTREAMER_DEVEL_PKG_SHA256="df167b41559afbcd743276c6b068cba2ada8f5b69eb68095415a7a5a7515e52c"
 GSTREAMER_SRC_BUNDLE_URL="https://gstreamer.freedesktop.org/data/pkg/src/1.28.1/cerbero-1.28.1.tar.gz"
 GSTREAMER_SRC_BUNDLE_SHA256="1825a64c035ca8b769d072160862736cc9650259e01a9137d79bc53fcbc58073"
+
+# Shipped inside DXMT's winemetal.so (macfixes arm64; build/components.sh):
+# LLVM's core libraries at the version DXMT pins (its ci.yml,
+# LLVM_VERSION llvmorg-15.0.7), built by build/toolchain.sh into
+# libexec/llvm-dxmt. Apache-2.0 WITH LLVM-exception: no source obligation.
+DXMT_LLVM_VERSION="15.0.7"
+DXMT_LLVM_URL="https://github.com/llvm/llvm-project/releases/download/llvmorg-15.0.7/llvm-project-15.0.7.src.tar.xz"
+DXMT_LLVM_SHA256="8b5fcb24b4128cf04df1b0b9410ce8b1a729cb3c544e6da885d234280dedeac6"
