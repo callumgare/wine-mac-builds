@@ -107,6 +107,14 @@ curl -fsIL -o /dev/null "$MA64" || MA64=""
 GSRC="https://dl.winehq.org/wine/wine-gecko/$GECKO/wine-gecko-$GECKO-src.tar.xz"
 MSRC="https://dl.winehq.org/wine/wine-mono/$MONO/wine-mono-$MONO-src.tar.xz"
 
+# Only with an arm64 toolchain: two lines after TOOLCHAIN, and no blank one
+# without.
+ARM64_LINES=""
+if [[ -n $TOOLCHAIN_ARM64 ]]; then
+    ARM64_LINES="
+# macos-arm64 builds' toolchain (toolchains/<id>.sh with TOOLCHAIN_ARCH=arm64).
+TOOLCHAIN_ARM64=\"$TOOLCHAIN_ARM64\""
+fi
 mkdir -p "$(dirname "$OUT")"
 cat > "$OUT" <<EOF
 # shellcheck shell=bash disable=SC2034
@@ -115,11 +123,7 @@ cat > "$OUT" <<EOF
 # it uses these. Written by tools/pin; review changes like code.
 
 WINE_VERSION="$VERSION"
-TOOLCHAIN="$TOOLCHAIN"
-$(if [[ -n $TOOLCHAIN_ARM64 ]]; then
-    echo "# macos-arm64 builds' toolchain (toolchains/<id>.sh with TOOLCHAIN_ARCH=arm64)."
-    echo "TOOLCHAIN_ARM64=\"$TOOLCHAIN_ARM64\""
-fi)
+TOOLCHAIN="$TOOLCHAIN"$ARM64_LINES
 
 WINE_URL="$URL"
 WINE_SHA256="$SHA"
