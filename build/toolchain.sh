@@ -420,6 +420,8 @@ EOF
         tar -xJf "$(fetch "$GSTREAMER_URL" "$GSTREAMER_SHA256")" -C "$SRC"
         rm -f "$SRC/GStreamer.framework/.gitignore"
     fi
+    # A resumed run replaces what an earlier, interrupted one installed.
+    rm -rf "$TC/Library/Frameworks/GStreamer.framework"
     mv "$SRC/GStreamer.framework" "$TC/Library/Frameworks/"
     group_end
 
