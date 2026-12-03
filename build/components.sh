@@ -195,7 +195,10 @@ EOF
             --buildtype release --prefix "$dest" "$b" "$S" \
             > "$CW/dxmt-$version-setup-$t.log" 2>&1 ||
             { tail -30 "$CW/dxmt-$version-setup-$t.log" >&2; die "dxmt: meson setup failed ($CW/dxmt-$version-setup-$t.log)"; }
-        { meson compile -C "$b" && meson install -C "$b" --no-rebuild; } > "$CW/dxmt-$version-build-$t.log" 2>&1 ||
+        # Stripped: DXMT's release build has DWARF in its DLLs, and the
+        # build ships PE files without debug sections (no PDBs for
+        # components: nothing of them goes in the -debug asset).
+        { meson compile -C "$b" && meson install -C "$b" --no-rebuild --strip; } > "$CW/dxmt-$version-build-$t.log" 2>&1 ||
             { tail -30 "$CW/dxmt-$version-build-$t.log" >&2; die "dxmt: build failed ($CW/dxmt-$version-build-$t.log)"; }
     done
     # Import libraries aren't shipped (Wine's aren't either).
