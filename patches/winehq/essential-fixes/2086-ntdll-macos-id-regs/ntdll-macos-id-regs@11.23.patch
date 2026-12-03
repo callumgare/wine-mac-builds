@@ -7,8 +7,8 @@ Origin: wine-mac-builds
   Note: each field's value per feature is from Arm's Architecture
     Reference Manual; wine-darwin-nix has a patch for the same gap, not
     used here (GPL-3.0-only)
-Upstream: candidate (get_core_id_regs_arm64 is a stub outside Linux on
- WineHQ's master, 2026-12-03)
+Upstream: candidate (draft in .local/bug-reports/; get_core_id_regs_arm64
+ is a stub outside Linux on WineHQ's master, 2026-12-03)
 Why: On arm64, ntdll describes the CPU to Windows code with the ID
  registers' values (the "CP 40xx" values under
  HKLM\Hardware\Description\System\CentralProcessor). On Linux it reads them;
