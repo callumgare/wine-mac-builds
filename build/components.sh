@@ -28,7 +28,7 @@ load_toolchain "$TOOLCHAIN"
 [[ -f "$TC/.complete" ]] || die "toolchain $TOOLCHAIN isn't installed at $TC; run: ./wmb toolchain $TOOLCHAIN"
 
 W="$WMB_WORK_DIR/$BUILD_ID"
-INSTALL="$W/install"
+INSTALL="$W/install/opt/wmb/wine"   # compile.sh: --prefix /opt/wmb/wine, DESTDIR install
 [[ -d "$INSTALL/lib/wine" ]] || die "no Wine install in $INSTALL; run compile.sh first"
 CW="$WMB_WORK_DIR/components/$SRC_NAME"   # without the build number, as Wine's source
 export PATH="$TC/bin:$(clean_path):$TC/libexec/llvm-mingw/bin"
