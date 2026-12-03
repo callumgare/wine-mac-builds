@@ -438,7 +438,7 @@ EOF
         "$top/llvm" "$top/cmake" "$top/third-party"
     (
         export MACOSX_DEPLOYMENT_TARGET="$DEPLOYMENT_TARGET"
-        cmake -S "$L/llvm" -B "$L/build" -G Ninja -DCMAKE_MAKE_PROGRAM="$TC/bin/ninja" \
+        "$TC/bin/cmake" -S "$L/llvm" -B "$L/build" -G Ninja -DCMAKE_MAKE_PROGRAM="$TC/bin/ninja" \
             -DCMAKE_C_COMPILER=/usr/bin/clang -DCMAKE_CXX_COMPILER=/usr/bin/clang++ \
             -DCMAKE_INSTALL_PREFIX="$TC/libexec/llvm-dxmt" -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_OSX_ARCHITECTURES="$TOOLCHAIN_ARCH" -DLLVM_HOST_TRIPLE="$TOOLCHAIN_ARCH-apple-darwin" \
@@ -447,7 +447,7 @@ EOF
             -DLLVM_TARGETS_TO_BUILD="" -DLLVM_ENABLE_ASSERTIONS=On -DLLVM_BUILD_TOOLS=Off \
             -DLLVM_INCLUDE_TESTS=Off -DLLVM_INCLUDE_BENCHMARKS=Off -DLLVM_INCLUDE_EXAMPLES=Off \
             -DLLVM_ENABLE_ZLIB=Off -DLLVM_ENABLE_ZSTD=Off -DLLVM_ENABLE_LIBXML2=Off -DLLVM_ENABLE_TERMINFO=Off \
-            -DLLVM_VERSION_PRINTER_SHOW_HOST_TARGET_INFO=Off
+            -DLLVM_VERSION_PRINTER_SHOW_HOST_TARGET_INFO=Off &&
         "$TC/bin/ninja" -C "$L/build" install
     ) > "$SRC/llvm-dxmt.log" 2>&1 || { tail -30 "$SRC/llvm-dxmt.log" >&2; die "LLVM for DXMT failed to build ($SRC/llvm-dxmt.log)"; }
     cp "$L/llvm/LICENSE.TXT" "$TC/libexec/llvm-dxmt/"
