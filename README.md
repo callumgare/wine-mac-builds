@@ -17,6 +17,13 @@ files themselves are this repository's
 > build; others follow once they're checked. Published builds are permanent
 > (see Goals); unpublished drafts are not.
 
+Builds are signed with the project's Developer ID and notarized. macOS
+keeps privacy answers (microphone and the like) by each program's code
+signing identifier, which stays the same from build to build. From Wine
+11.23 the identifiers start with `au.gare.callum.wine` (before, with
+`io.github.callumgare.wine-mac-builds`), so the first launch of an 11.23 or
+later build asks those questions again.
+
 ## Goals
 
 1. **Stable.** A published build is never removed or changed. Old versions
