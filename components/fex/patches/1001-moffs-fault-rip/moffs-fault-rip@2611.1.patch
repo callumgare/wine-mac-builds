@@ -11,7 +11,7 @@ Why: When mov eax, [moffs32] (A0-A3) faults, the exception handler gets
  wrong address. CanHaveSideEffects() marks instructions with memory
  operands for RestoreRIPFromHostPC(), but the moffs address is decoded as
  a literal; mark FLAGS_MEM_OFFSET instructions too. The regression
- suite's exception-ports (i686) fails without it.
+ suite's fex-moffs-fault-rip and exception-ports (i686) fail without it.
 
 diff --git a/FEXCore/Source/Interface/Core/OpcodeDispatcher.h b/FEXCore/Source/Interface/Core/OpcodeDispatcher.h
 index 4477c7266..5dc8bb851 100644

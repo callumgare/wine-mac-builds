@@ -24,15 +24,18 @@ equivalent from PATH; Homebrew's `mingw-w64` works.
 ## The tests
 
 All guard patches in macfixes' patch sets, named as in
-`patches/winehq/<set>/<NNNN>-<name>/`.
+`patches/winehq/<set>/<NNNN>-<name>/`, or patches to a component it
+bundles, as `<component>:<patch>`.
 
 | Test | Guards | The bug |
 |---|---|---|
 | **CPU and Rosetta** | | |
+| `cpuid-host-features` | `ntdll-macos-id-regs` | on arm64 with FEX, x86 programs see no SSE4.2, AES, PCLMULQDQ or SHA: ntdll gave FEX no ID register values on macOS, so it took the CPU for a bare ARMv8.0 one |
 | `cross-process-code-write` | `ntdll-rosetta-cross-process-code-writes` | Rosetta keeps running old code after another process rewrites it (Armadillo, Big Fish games) |
 | `cross-process-data-write` | `ntdll-rosetta-cross-process-code-writes` | the fix for the above makes a written page of an image `PAGE_NOACCESS` for a moment, even a data page, so a program whose `.data` another process writes (trainers, mod loaders, DRM parents) dies when its threads read it |
 | `debug-registers` | `ntdll-rosetta-debug-registers` | a thread setting its own debug registers fails under Rosetta (Armadillo) |
 | `exception-ports` | `ntdll-clear-inherited-exception-ports` | under a launcher with a crash reporter, inherited Mach exception ports swallow faults and the program hangs at its first one |
+| `fex-moffs-fault-rip` | `fex:moffs-fault-rip` (FEX's patch) | on arm64, a faulting `mov eax, [moffs32]` gives the handler the wrong EIP under FEX, so a handler that resumes after it continues mid-code |
 | `fs-addr16` | `ntdll-rosetta-fs-addr16` | fs:[disp16] accesses (0x67 prefix) right after an exception fault or hit the wrong place, so Armadillo's SEH frames stay linked (Big Fish games) |
 | `hint-nop` | `ntdll-rosetta-cet-rdssp` | Rosetta rejects memory forms of the 0F 1E hint NOP, and Wine stepped over them as if they were 3 bytes long, resuming mid-instruction (c0000005) |
 | `ldt-program-selector` | `ntdll-rosetta-refuse-ldt-entries` | a program's own LDT entry stops the process under Rosetta (Bioscopia) |
