@@ -41,11 +41,10 @@ Uncertain: when Rosetta lets such a fault through. Whether smc-rwx guards
  thread) can't be used: a program that rewrites and runs the same code in
  a loop (tests/regress/smc-rwx) faults at the same address and
  instruction every round, legitimately.
-Status: 11.23: 2026-12-02: ported: WineHQ 9d639791 (W^X platforms) handles
- only systems that refuse write+exec mappings, which Rosetta doesn't, so
- this is still needed; the done: label moved below its new code, and the
- helper and label are x86_64 only, as the retry is (11.23 limits the
- Rosetta block to x86_64); not built yet
+Status: 11.23: 2026-12-03: in wine-macfixes-11.23-build1 (host build, meeka, macOS
+ 26.7.2): smoke and the regression suite (smc-rwx) passed. Second Chance's
+ integration run on quick20261202T082715 (same code): 85 of 87 games
+ passed, both failures also on 11.22
  11.21: 2026-11-26: retries only if the page is writable after the
  toggle
  11.22: 2026-11-26: retries only if the page is writable after the

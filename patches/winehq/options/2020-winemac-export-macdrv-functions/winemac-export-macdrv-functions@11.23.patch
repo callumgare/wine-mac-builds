@@ -59,9 +59,8 @@ Uncertain: the Wine 11 adaptation hasn't run with DXMT (it needs a GUI
  Metal layer's nextDrawable reads its view's superview and window on the
  renderer's thread, as CX's does; AppKit doesn't document those getters as
  thread-safe.
-Status: 11.23: 2026-12-02: ported: 11.23 removed APP_DEACTIVATED,
- WINDOW_GOT_FOCUS and WINDOW_LOST_FOCUS, which the event lists' context
- named; not built yet
+Status: 11.23: 2026-12-03: in wine-macfixes-11.23-build1 (host build, meeka, macOS
+ 26.7.2): smoke and the regression suite (macdrv-functions) passed
  11.22: 2026-11-26: D3DMetal-only parts removed, the per-frame check
  skipped until a view is marked, calloc checked
  11.22: 2026-11-26: quick builds 20261126T002454 and T025644 (macOS 26.7.2,

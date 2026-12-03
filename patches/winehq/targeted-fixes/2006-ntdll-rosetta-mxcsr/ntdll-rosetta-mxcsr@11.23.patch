@@ -40,10 +40,10 @@ Uncertain: everything about the M3 behaviour comes from CrossOver's
  M3, so neither copy's thunk has been seen to act
 No test: needs an M3: on M1 and M2 Rosetta's signal contexts carry the
  right MXCSR, so a test passes either way
-Status: 11.23: 2026-12-02: ported: 11.23 moved the syscall frame setup into
- handle_syscall_opcode (shared with int 0x2e); the SIGSYS fix-up now runs
- in sigsys_handler after it, so int 0x2e doesn't take it, as before;
- not built yet
+Status: 11.23: 2026-12-03: in wine-macfixes-11.23-build1 (host build, meeka, macOS
+ 26.7.2): smoke and the regression suite passed. Second Chance's
+ integration run on quick20261202T082715 (same code): 85 of 87 games
+ passed, both failures also on 11.22
  11.21: 2026-11-26: quick builds 20261126T005336 and T023339 (macOS 26.7.2,
  M1 Max): smoke and the regression suite passed
  11.22: 2026-11-26: quick builds 20261126T002454 and T025644 (macOS 26.7.2,

@@ -42,15 +42,13 @@ Uncertain: Kept modes are shared by all displays, not tied to the one
  size larger than one of them may overlap in the virtual layout.
 Related: win32u-emulated-mode-follows-display, win32u-registry-open-link
 No test: needs a display to be added or removed while Wine runs
-Status: 11.23: 2026-12-03: quick20261202T125837 (meeka, macOS 26.7.2),
- plain driver, a fullscreen D3D9 program on a virtual 2560x1440 main
- display, removed with the Dell at 1920x1080: Wine reported 2560x1440 on
- the Dell before the program did anything, 3 of 3, and 1920x1080 again
- after it exited, 3 of 3; regression suite 54 passed, 2 skipped. Not yet
- seen: host mode, the scaled picture. The 11.22 copy in Second Chance's
- runs (quick20261202T054214, host mode): Secrets Can Kill went on with
- its picture scaled after the unplug and two switches away and back, on
- kiya (1512x945) and meeka (1920x1080)
+Status: 11.23: 2026-12-03: in wine-macfixes-11.23-build1. quick20261202T125837
+ (meeka, plain driver, a D3D9 test program): switched to the kept mode at
+ the unplug 3 of 3, 1920x1080 again after it exited 3 of 3. Second Chance
+ on the same build, host mode: picture scaled straight after the unplug in
+ Secrets Can Kill, White Wolf, Bioscopia and Webmaster (Old Clock: a fault
+ in that host), and with the kept mode bigger than the
+ remaining display; plain mode too
  11.22: 2026-12-02: local quick build on meeka (macOS 26.7), plain
  driver, EmulateModeset, a virtual 2560x1440 main display removed with the
  other display at 1920x1080: ChangeDisplaySettingsEx(2560x1440) afterwards
