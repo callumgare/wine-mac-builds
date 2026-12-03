@@ -56,6 +56,27 @@ def run(*args, cwd=None):
     return subprocess.run(args, check=True, capture_output=True, text=True, cwd=cwd).stdout
 
 
+def port(*args):
+    """The toolchain's `port`, run so that it starts on a newer macOS than
+    the one MacPorts was installed on. Otherwise it stops at once with "OS
+    platform mismatch" (and asks for `port migrate`, which would rebuild
+    every port): every host build on meeka failed here after its update
+    to macOS 27 (2026-12-03). It skips that check only for selfupdate and
+    migrate, so this runs a copy of the script that starts with the
+    check's flag set, with the toolchain's own tclsh; the toolchain isn't
+    changed. Portfiles are then read as on the newer macOS: on 27, every
+    bundled port's distfiles (names and sha256) matched those recorded by
+    macfixes 11.23 build1, made on 26."""
+    script = W / "port-no-migration-check"
+    if not script.exists():
+        text = (TC / "bin/port").read_text()
+        old = "array set global_options    {}\n"
+        if old not in text:
+            sys.exit(f"error: {TC}/bin/port has changed; update port() in build/sources.py")
+        script.write_text(text.replace(old, "array set global_options    {ports_no_migration_check 1}\n", 1))
+    return run(str(TC / "libexec/macports/bin/tclsh8.6"), str(script), *args)
+
+
 def github_repo(url):
     # https://github.com/<owner>/<repo> -> <owner>/<repo>, lower case (as
     # container registry paths must be).
@@ -72,7 +93,7 @@ def copy_ref(component, version):
     return f"ghcr.io/{REPO}/source/{component.lower()}:{version}"
 
 
-def port_distfiles(port):
+def port_distfiles(name):
     """Parse `port distfiles` (not -q: its output is ui_msg lines):
 
     [gnutls-3.8.9.tar.xz] /opt/.../var/macports/distfiles/gnutls/gnutls-3.8.9.tar.xz
@@ -81,7 +102,7 @@ def port_distfiles(port):
      size: ...
       https://...
     """
-    out = run(str(TC / "bin/port"), "distfiles", port)
+    out = port("distfiles", name)
     files, cur = [], None
     for line in out.splitlines():
         m = re.match(r"^\[(.+)\] (.+)$", line)
@@ -95,9 +116,9 @@ def port_distfiles(port):
             cur["upstream"].append(line.strip())
     for f in files:
         if not f["sha256"]:
-            sys.exit(f"error: the {port} Portfile has no sha256 for {f['name']}")
+            sys.exit(f"error: the {name} Portfile has no sha256 for {f['name']}")
     if not files:
-        sys.exit(f"error: port distfiles {port} listed nothing")
+        sys.exit(f"error: port distfiles {name} listed nothing")
     return files
 
 
@@ -150,9 +171,9 @@ gcenx_used = env.get("GCENX_PORTS_USED_LIST", "").split()
 for c in info["components"]:
     if c.get("from") != "MacPorts, built from source in the toolchain":
         continue
-    port, version = c["name"], c["version"]
-    port_dir = pathlib.Path(run(str(TC / "bin/port"), "-q", "dir", port).strip())
-    shutil.copytree(port_dir, S / "macports" / port)
+    name, version = c["name"], c["version"]
+    port_dir = pathlib.Path(port("-q", "dir", name).strip())
+    shutil.copytree(port_dir, S / "macports" / name)
     from_overlay = any(port_dir.as_posix().endswith("/" + u) for u in gcenx_used)
     tree = ({"repository": env["GCENX_PORTS_REPO"], "commit": env["GCENX_PORTS_COMMIT"]} if from_overlay else
             {"repository": env["MACPORTS_PORTS_REPO"], "commit": env["MACPORTS_PORTS_COMMIT"]})
@@ -161,12 +182,12 @@ for c in info["components"]:
     for pp in env.get("MACPORTS_PORT_PATCHES_LIST", "").split():
         if port_dir.as_posix().endswith("/" + pp):
             tree["patch"] = f"recipe/patches/macports/{pp}.patch"
-    files = port_distfiles(port)
+    files = port_distfiles(name)
     for f in files:
-        f["copy"] = copy_ref(port, version)
+        f["copy"] = copy_ref(name, version)
     components.append({
-        "name": port, "version": version, "license_macports": c.get("license_macports"),
-        "from": "MacPorts", "port_dir": f"macports/{port}/", "ports_tree": tree, "files": files,
+        "name": name, "version": version, "license_macports": c.get("license_macports"),
+        "from": "MacPorts", "port_dir": f"macports/{name}/", "ports_tree": tree, "files": files,
     })
 
 # --- Prebuilt add-ons -----------------------------------------------------------

@@ -13,6 +13,7 @@ import os
 import pathlib
 import re
 import shutil
+import sqlite3
 import subprocess
 import sys
 
@@ -49,27 +50,39 @@ def kv_file(path):
     return out
 
 
-def port(*args):
-    return subprocess.run([str(TC / "bin/port"), "-q", *args], check=True,
-                          capture_output=True, text=True).stdout.strip()
+# Which port installed a file, and its version, read from MacPorts' registry
+# rather than asked of `port`: `port` refuses to start on a newer macOS than
+# the one MacPorts was installed on ("OS platform mismatch"), which stopped
+# every host build on meeka after its update to macOS 27 (2026-12-03). The
+# toolchain is never changed after it's built, so reading its database is
+# enough. It's opened read-only; VERSION is a collation MacPorts defines
+# itself, registered here so that sqlite accepts the schema.
+_registry = None
+
+
+def registry():
+    global _registry
+    if _registry is None:
+        db = TC / "var/macports/registry/registry.db"
+        _registry = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+        _registry.create_collation("VERSION", lambda a, b: (a > b) - (a < b))
+    return _registry
 
 
 def port_for(path):
-    # With -q, "port provides" prints just the port's name, or nothing if no
-    # port installed the file (without -q: "<path> is provided by: <port>").
-    out = port("provides", str(path))
-    if "provided by:" in out:
-        out = out.rsplit(":", 1)[-1]
-    out = out.strip()
-    return out if out and " " not in out else None
+    # The active port that installed the file, as `port provides` gives it.
+    row = registry().execute(
+        "SELECT p.name FROM files f JOIN ports p ON p.id = f.id"
+        " WHERE f.actual_path = ? AND f.active = 1", (str(path),)).fetchone()
+    return row[0] if row else None
 
 
 def port_version(name):
-    # "  gnutls @3.8.13_0+... (active)" -> "3.8.13_0"
-    for line in port("installed", name).splitlines():
-        if "(active)" in line:
-            return line.split("@", 1)[1].split()[0].split("+")[0]
-    return None
+    # "3.8.13_0", as `port installed` shows the active one ("gnutls @3.8.13_0+...").
+    row = registry().execute(
+        "SELECT version, revision FROM ports WHERE name = ? AND state = 'installed'",
+        (name,)).fetchone()
+    return f"{row[0]}_{row[1]}" if row else None
 
 
 def git(*args):
