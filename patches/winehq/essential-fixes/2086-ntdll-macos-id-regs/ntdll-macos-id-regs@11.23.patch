@@ -28,7 +28,8 @@ Seen on: macOS 27.2.1 (M1 Max): an x86_64 and an i686 program under FEX
 Status: 11.23: 2026-12-04: written; as a diff on an arm64 experiment build
  of macfixes 11.23 with FEX (macOS 27.2.1, 2026-12-03), x86 programs saw
  SSE4.2, AES, PCLMUL and SHA; the registers are written when the session
- starts (wineserver must restart to see a change); not yet in a build
+ starts (wineserver must restart to see a change)
+ 11.23: 2026-12-04: in wine-macfixes-11.23-build0 macos-arm64 (local host build, meeka, macOS 27.2.1, M1 Max): cpuid-host-features passed (i686, x86_64)
 
 diff --git a/dlls/ntdll/unix/system.c b/dlls/ntdll/unix/system.c
 index 83084b8..6e5d2cf 100644

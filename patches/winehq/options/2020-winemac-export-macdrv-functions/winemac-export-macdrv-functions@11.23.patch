@@ -62,7 +62,9 @@ Uncertain: the Wine 11 adaptation hasn't run with DXMT (it needs a GUI
  renderer's thread, as CX's does; AppKit doesn't document those getters as
  thread-safe.
 Status: 11.23: 2026-12-04: d3dmetal.c and d3dmetal_objc.m/.h built for
- aarch64 too; not yet in a build
+ aarch64 too
+ 11.23: 2026-12-04: in wine-macfixes-11.23-build0 macos-arm64 (local host build, meeka, macOS 27.2.1, M1 Max): macdrv-functions and
+ dxmt-d3d11 (bundled DXMT 0.81-rc.0; aarch64, x86_64, i686) passed
  11.23: 2026-12-03: in wine-macfixes-11.23-build1 (host build, meeka, macOS
  26.7.2): smoke and the regression suite (macdrv-functions) passed
  11.22: 2026-11-26: D3DMetal-only parts removed, the per-frame check

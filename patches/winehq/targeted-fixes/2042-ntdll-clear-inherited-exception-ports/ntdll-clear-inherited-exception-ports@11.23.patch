@@ -30,7 +30,9 @@ Messages: "task_set_exception_ports failed: %d" (WARN, shown only with
 Status: 11.23: 2026-12-04: signal_arm64.c half added (its code, as a diff
  on an arm64 experiment build of macfixes 11.23 with FEX, made the
  regression suite's exception-ports pass for its x86_64 program under
- FEX, macOS 27.2.1, 2026-12-03); not yet in a build
+ FEX, macOS 27.2.1, 2026-12-03)
+ 11.23: 2026-12-04: in wine-macfixes-11.23-build0 macos-arm64 (local host build, meeka, macOS 27.2.1, M1 Max): exception-ports
+ passed (i686, x86_64)
  11.21: 2026-11-26: clears EXC_MASK_ALL instead of three masks.
  The three-mask version was in macfixes-11.21-build1.
  11.22: 2026-11-26: clears EXC_MASK_ALL instead of three masks
