@@ -16,7 +16,7 @@ Why: Adds a static helper to dlls/ntdll/unix/virtual.c that asks
  (ntdll-rosetta-cross-process-code-writes), and
  ntdll-rosetta-refuse-ldt-entries calls it too. Kept in a patch of its own
  so either can be dropped without breaking the other. It changes nothing
- by itself.
+ by itself. In arm64 builds' native arm64 processes it's always false.
 Programs: none known
 No test: it changes nothing by itself; its callers' tests cover it
  (cross-process-code-write, ldt-program-selector)

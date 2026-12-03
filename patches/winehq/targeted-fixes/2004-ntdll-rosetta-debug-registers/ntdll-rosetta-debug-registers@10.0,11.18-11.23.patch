@@ -23,7 +23,9 @@ Why: Rosetta 2 can't set x86 debug registers, so wineserver refuses when
  as well. Report success instead, from NtSetContextThread and the wow64
  set-context path: Wine keeps the values, so the thread reads back what
  it set, but no hardware breakpoint fires. Anti-debug and DRM code that
- sets debug registers on itself (Armadillo) then carries on.
+ sets debug registers on itself (Armadillo) then carries on. On arm64
+ builds there's no Rosetta, and this code isn't compiled
+ (signal_x86_64.c).
 Programs: Big Fish games (Armadillo DRM): setting debug registers fails
  under Rosetta (Armadillo's parent relies on the faked success)
 Messages: "Setting debug registers is not supported under Rosetta, faking

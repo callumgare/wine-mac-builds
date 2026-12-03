@@ -16,7 +16,8 @@ Why: Under Rosetta 2, wow64cpu's far jump between 32- and 64-bit code
  after the program has rewritten code it already ran, and the thread
  crashes at the start of syscall_32to64 (CrossOver's comment calls it a
  SIGUSR1 race). Under Rosetta (CPU brand "VirtualApple"), switch with
- lcall into 64-bit code and lretq back instead of ljmp.
+ lcall into 64-bit code and lretq back instead of ljmp. On arm64 builds
+ there's no Rosetta, and wow64cpu.dll isn't built.
 Programs: Iji: crashes in wow64cpu's 32-to-64-bit switch under Rosetta
  (plain 11.21, fault at syscall_32to64); MSN Messenger 7.5, Resource
  Hacker 5.2.8, UltraViewer's installer, wine-mono and Direct3D 9 programs

@@ -15,7 +15,9 @@ Why: On macOS Wine runs 32-bit code in an LDT code segment (cs 0x107), not
  the fault goes to its debugger (the parent), whose debugger thread is
  meanwhile in WaitForInputIdle on the child, so the launcher stalls and the
  game never starts. Only in that LDT code segment, step over int 68h/41h
- as 9x would.
+ as 9x would. On arm64 builds this code isn't compiled
+ (signal_x86_64.c), and isn't needed: under FEX, 32-bit code runs in
+ NT's code segment, so Armadillo takes its NT path.
 Programs: Big Fish games (Armadillo DRM), White Wolf's launcher wqxgxgg.exe:
  stalls and the game never starts; Iji: launched on 10.0 only with this or
  Second Chance's binary patch

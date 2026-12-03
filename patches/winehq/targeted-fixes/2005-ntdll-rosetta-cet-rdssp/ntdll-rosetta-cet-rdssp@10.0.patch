@@ -22,7 +22,9 @@ Why: Opcodes 0F 1E /r are NOPs on CPUs without CET: RDSSPD/RDSSPQ and
  length comes from the ModRM byte: memory forms are 3 to 8 bytes after
  their prefixes (16-bit addressing with 0x67 in 32-bit code included).
  CrossOver's handler stepped 3 bytes for every form, and a memory form
- crashed (c0000005, 10.0 and 11.22 build0, i686 and x86_64).
+ crashed (c0000005, 10.0 and 11.22 build0, i686 and x86_64). On arm64
+ builds there's no Rosetta, and this code isn't compiled
+ (signal_x86_64.c).
 Programs: none known; code that runs the reserved 0F 1E hint-NOP forms
 Seen on: macOS 26.7.2 (M1 Max): 0f 1e c0, 0f 1e 44 00 00 and 66 0f 1e c0
  raise SIGILL (native probe); macOS 11 (CrossOver's comment): RDSSPD/RDSSPQ

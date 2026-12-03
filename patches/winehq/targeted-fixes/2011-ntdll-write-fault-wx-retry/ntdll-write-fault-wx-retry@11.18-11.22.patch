@@ -23,7 +23,9 @@ Why: Under Rosetta 2 a write fault can hit a page that is mapped both
  a writable page, raises an access violation. On macOS, drop and re-add
  exec on the page and retry the write instead. The retry happens only if
  the page is writable at the Mach level afterwards, so a page whose
- protection Wine can't change doesn't fault the same write for ever.
+ protection Wine can't change doesn't fault the same write for ever. On
+ arm64 builds there's no Rosetta, and this code isn't compiled (x86_64
+ only).
 Programs: none known
 Fine on: macOS 26.7.2 (M1 Max): the hack never fires in smc-rwx or in a
  version with a second thread calling the code (10.0 build0, 11.22 quick

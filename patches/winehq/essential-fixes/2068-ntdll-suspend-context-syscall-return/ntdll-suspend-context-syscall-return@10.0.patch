@@ -35,7 +35,8 @@ Seen on: macOS 26.7.2 (M1 Max, tests/regress/suspend-context-syscall-return
 Uncertain: Linux has the same window (frame+0x70 before iretq) without the
  extra system call, so there it should be rare; not tested there. The
  window is small enough on 10.0 that a run of the test could see no
- context in it.
+ context in it. Whether arm64 builds, where this code isn't compiled
+ (signal_x86_64.c), have the same problem.
 Status: 10.0: 2026-11-22: in the second local test build (macfixes-10.0-build0
  of a243d7e, not published): suspend-context-syscall-return passes (1 run);
  the full suite 51 passed, 0 failed. It fails on macfixes-10.0-build7.

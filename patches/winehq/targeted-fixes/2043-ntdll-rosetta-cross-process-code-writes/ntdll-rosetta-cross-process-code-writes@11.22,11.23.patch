@@ -33,7 +33,9 @@ Why: NtWriteVirtualMemory writes another process's memory with
  first region's AllocationProtect, which is PAGE_EXECUTE_WRITECOPY for
  every page of an image, so a write into an image's data made the page
  PAGE_NOACCESS for a moment and killed the target when another thread
- touched it (a child written every 5 ms died after 4-5 writes, 12 of 12).
+ touched it (a child written every 5 ms died after 4-5 writes, 12 of
+ 12). On arm64 builds there's no Rosetta: is_apple_silicon() is false in
+ a native arm64 process, so this does nothing.
 Programs: Big Fish games (Armadillo DRM): activation fails, as gmActivator's
  child spins for ever on a stale "jmp $"
 Seen on: macOS 26.7.2 (M1 Max): cross-process-code-write fails 3 of 3 with

@@ -29,7 +29,8 @@ Why: XGETBV with ECX = 0 reads XCR0, which says what register state the
  returns 0xe7 and 0x07: 0xe7 claims AVX-512 state, which no Rosetta has,
  and 0x07 claims AVX state before macOS 15. Programs that check CPUID's
  OSXSAVE bit first don't run XGETBV under Rosetta's default CPUID, so
- this matters for programs that skip that check.
+ this matters for programs that skip that check. On arm64 builds there's
+ no Rosetta, and this code isn't compiled (signal_x86_64.c).
 Programs: none known; programs that run XGETBV without checking CPUID's
  OSXSAVE bit first
 Seen on: macOS 15 (tests/regress/rosetta-xgetbv)

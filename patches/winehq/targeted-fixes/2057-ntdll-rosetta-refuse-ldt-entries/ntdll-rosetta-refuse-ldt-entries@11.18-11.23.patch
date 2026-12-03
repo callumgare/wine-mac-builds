@@ -17,7 +17,9 @@ Why: Wine 11 implements NtSetLdtEntries for wow64 processes and passes the
  "rosetta error: LDT 0xf00f3210488323f not supported" (base 0x0f210488,
  limit 0x323f, 16-bit data, DPL 3). A 32-bit test program setting that
  descriptor spins at 100% CPU on macfixes 11.22-build3; with this patch
- the call returns 0xc0000002 and the program continues.
+ the call returns 0xc0000002 and the program continues. On arm64 builds
+ there's no Rosetta: is_apple_silicon() is false in a native arm64
+ process, so this does nothing.
 Programs: Bioscopia: stops on its first title frame after "rosetta error:
  LDT ... not supported" (Wine 11)
 Seen on: macOS 26.7.2 (M1 Max): i386_set_ldt with any 16-bit entry aborts a

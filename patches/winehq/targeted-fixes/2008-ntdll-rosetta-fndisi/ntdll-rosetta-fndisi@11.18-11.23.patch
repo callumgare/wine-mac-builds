@@ -27,7 +27,8 @@ Why: Rosetta 2 on macOS 14 and earlier raises an invalid-opcode fault for
  since the 80287, so a program that runs it dies with an illegal
  instruction. Skip it in the fault handler. Checked after the CET handler
  and before XGETBV, as in Sikarugir 10.0_8. macOS 15 and later run it
- themselves.
+ themselves. On arm64 builds there's no Rosetta, and this code isn't
+ compiled (signal_x86_64.c).
 Programs: DSDPlus 1.101 (32-bit): "Unhandled illegal instruction" at
  start on macOS 14 (WineHQ bug 56441)
 Seen on: macOS 14.4 (M3 Pro, WineHQ bug 56441)

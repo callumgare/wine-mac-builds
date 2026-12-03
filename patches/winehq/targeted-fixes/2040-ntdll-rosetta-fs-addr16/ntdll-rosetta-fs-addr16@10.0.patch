@@ -18,6 +18,8 @@ Why: In 32-bit code, Rosetta 2 mishandles %fs: accesses with the 0x67
  against the 32-bit TEB and step over the instruction. macOS 26's
  Rosetta runs them correctly, so there it never fires. Part 2 of Second
  Chance's patch (skipping int 68h/41h) is ntdll-skip-9x-debugger-probes.
+ On arm64 builds there's no Rosetta, and this code isn't compiled
+ (signal_x86_64.c).
 Programs: Big Fish games (Armadillo DRM), White Wolf among them: crash with
  a stack overflow, as Armadillo's exception handlers stay linked
 Seen on: macOS 15 (tests/regress/fs-addr16)

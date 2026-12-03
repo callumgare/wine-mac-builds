@@ -36,7 +36,9 @@ Uncertain: Linux has the same window (frame+0x70 before iretq) without the
  SetThreadContext made while the thread is suspended in this window is
  applied only partly if the dispatcher has already read restore_flags
  (after the gs-base system call); before this patch it was applied to the
- dispatcher's registers instead, so this is no worse.
+ dispatcher's registers instead, so this is no worse. Whether arm64
+ builds, where this code isn't compiled (signal_x86_64.c), have the same
+ problem.
 Status: 11.22: 2026-11-21: not yet in a build. Swapped into 11.22-build0
  (macOS 26.7.2): suspend-context-syscall-return passes (0 of 163987
  contexts outside the stack; build0: 49579 of 163306). Second Chance: 0
