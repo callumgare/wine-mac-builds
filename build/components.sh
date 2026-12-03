@@ -129,7 +129,7 @@ build_fex() {
 # WINEDLLPATH_DXMT names it (macfixes' winemetal-stub and the placeholder
 # DLLs let it load from there).
 build_dxmt() {
-    local version="$1" t b cross native prefix fam marm
+    local version="$1" t b cross native prefix fam marm nv
     local llvm="$TC/libexec/llvm-dxmt"
     [[ $WMB_ARCH == arm64 ]] || die "dxmt is built for arm64 builds only (x86_64 builds: not yet)"
     [[ -f "$llvm/lib/libLLVMCore.a" ]] || die "dxmt: toolchain $TOOLCHAIN has no LLVM for DXMT ($llvm)"
@@ -156,8 +156,11 @@ cpp_args = ['-ffile-prefix-map=$S=$map']
 EOF
     for t in arm64x i386; do
         case $t in
-            arm64x) prefix=arm64ec-w64-mingw32; fam=aarch64; marm="'-marm64x', " ;;
-            i386) prefix=i686-w64-mingw32; fam=x86; marm="" ;;
+            arm64x) prefix=arm64ec-w64-mingw32; fam=aarch64; marm="'-marm64x', "; nv=true ;;
+            # No NVAPI or NGX in 32-bit: games use them from 64-bit only
+            # (the placeholders are nvapi64.dll and nvngx.dll), and clang
+            # refuses nvapi.cpp's lambda as a stdcall MONITORENUMPROC.
+            i386) prefix=i686-w64-mingw32; fam=x86; marm=""; nv=false ;;
         esac
         b="$CW/dxmt-$version-build-$t"
         rm -rf "$b"
@@ -188,7 +191,7 @@ EOF
         log "dxmt: $t"
         meson setup --cross-file "$cross" --native-file "$native" \
             -Dwine_build_path="$BUILD_SRC" -Dnative_llvm_path="$llvm" \
-            -Denable_nvapi=true -Denable_nvngx=true \
+            -Denable_nvapi=$nv -Denable_nvngx=$nv \
             --buildtype release --prefix "$dest" "$b" "$S" \
             > "$CW/dxmt-$version-setup-$t.log" 2>&1 ||
             { tail -30 "$CW/dxmt-$version-setup-$t.log" >&2; die "dxmt: meson setup failed ($CW/dxmt-$version-setup-$t.log)"; }

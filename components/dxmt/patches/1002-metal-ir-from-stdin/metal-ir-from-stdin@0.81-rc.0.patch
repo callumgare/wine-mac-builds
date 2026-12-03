@@ -1,0 +1,35 @@
+SPDX-License-Identifier: LGPL-2.1-or-later
+Summary: Compile Metal shaders from stdin, so no build path is recorded
+Origin: wine-mac-builds
+  Version: 0.81-rc.0
+Upstream: no
+Needed until: DXMT compiles its shaders without recording their path, or
+ Apple's metal honours -ffile-prefix-map in the .air module
+Why: Given a source file, Apple's metal compiler records its absolute path
+ in the .air module, even from a relative path and with
+ -ffile-prefix-map, -fdebug-prefix-map or -fmacro-prefix-map. airconv's
+ .air files are embedded in winemetal.so as they are, so every build
+ carried the folder it was built in (the build's leak check refuses that),
+ and builds in different folders differed. Read from stdin, the module
+ records no path. The source's folder is passed with -I, for
+ dxmt_command.metal's "dxmt_command_constants.hpp".
+
+diff --git a/meson.build b/meson.build
+--- a/meson.build
++++ b/meson.build
+@@ -114,9 +114,13 @@
+ 
+ xcrun = find_program('xcrun')
+ 
+-metalir_generator = generator(xcrun,
++# The source goes in on stdin: given a file, metal records its absolute path
++# in the .air module (whatever -ffile-prefix-map says), and the airconv .air
++# files are embedded in winemetal.so as they are.
++metalir_generator = generator(find_program('sh'),
+   output    : [ '@BASENAME@.air'],
+-  arguments : [ '-sdk', 'macosx', 'metal', '-o', '@OUTPUT@', '-c', '@INPUT@', '@EXTRA_ARGS@'],
++  arguments : [ '-c', 'o="$1"; i="$2"; shift 2; exec "$0" -sdk macosx metal -o "$o" -c -x metal - "$@" < "$i"',
++                xcrun.full_path(), '@OUTPUT@', '@INPUT@', '-I', '@CURRENT_SOURCE_DIR@', '@EXTRA_ARGS@'],
+ )
+ 
+ metallib_generator = generator(xcrun,

@@ -18,4 +18,4 @@ VERSIONS=(10.0 11.18 11.19 11.20 11.21 11.22 11.23)
 # with it (not wine.sh's list).
 PLATFORMS_11_23=(x86_64)
 # Components, per platform and version (components/README.md).
-BUNDLE_arm64_11_23=(fex:2611.1)
+BUNDLE_arm64_11_23=(fex:2611.1 dxmt:0.81-rc.0)

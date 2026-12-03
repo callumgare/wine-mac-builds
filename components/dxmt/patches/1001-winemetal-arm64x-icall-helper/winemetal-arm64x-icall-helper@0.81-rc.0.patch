@@ -1,0 +1,32 @@
+SPDX-License-Identifier: LGPL-2.1-or-later
+Summary: Link ARM64X winemetal.dll with llvm-mingw despite a duplicate helper
+Origin: wine-mac-builds
+  Version: 0.81-rc.0
+Upstream: no (DXMT's CI builds ARM64X with mingw-w64 GCC, which doesn't
+ hit it)
+Needed until: Wine's winecrt0 or llvm-mingw's libmingwex stops defining
+ __icall_helper_arm64ec, or DXMT links winemetal.dll without one of them
+Why: Linking the ARM64X winemetal.dll with llvm-mingw fails: Wine's
+ libwinecrt0.a (arm64ec.o) and mingw-w64's libmingwex.a (chpe.o, pulled in
+ for __chpe_metadata) both define __icall_helper_arm64ec ("duplicate symbol
+ ... (EC symbol)"). The two are the same code, a call through
+ __os_arm64x_dispatch_icall. The link now allows the duplicate and keeps
+ the first, winecrt0's, for winemetal.dll on aarch64 with clang only.
+
+diff --git a/src/winemetal/meson.build b/src/winemetal/meson.build
+--- a/src/winemetal/meson.build
++++ b/src/winemetal/meson.build
+@@ -6,6 +6,13 @@
+ 
+ winemetal_ld_args = []
+ 
++# ARM64X with llvm-mingw: Wine's winecrt0 and mingw-w64's libmingwex (chpe.S)
++# both define __icall_helper_arm64ec, and both get linked. They do the same
++# thing; take the first (winecrt0's).
++if cpu_family == 'aarch64' and cc.get_id() == 'clang'
++  winemetal_ld_args += [ '-Wl,--allow-multiple-definition' ]
++endif
++
+ winemetal_link_depends = []
+ 
+ wine_build_path = get_option('wine_build_path')
