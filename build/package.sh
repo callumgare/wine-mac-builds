@@ -15,7 +15,7 @@
 #
 # The bundled libraries are found the way Gcenx's builds find them: Wine
 # dlopen()s them by leaf name (libgnutls.30.dylib) through the
-# @loader_path/../../ rpath of lib/wine/x86_64-unix/*.so.
+# @loader_path/../../ rpath of lib/wine/<arch>-unix/*.so.
 #
 # A quick build (WMB_QUICK set) strips the binaries without keeping their
 # debug symbols, and instead of winetest.exe takes the test programs of the
@@ -23,7 +23,7 @@
 # named in WMB_TESTS ("user32 winemac.drv").
 
 source "$(dirname "$0")/lib.sh"
-require_x86_64 "$@"
+if [[ "${WMB_ARCH:-x86_64}" == x86_64 ]]; then require_x86_64 "$@"; fi
 
 [[ $# -eq 2 ]] || die "usage: package.sh <flavour> <version>"
 FLAVOUR="$1"; VERSION="$2"
@@ -44,13 +44,22 @@ rm -rf "$PKG"; mkdir -p "$PKG"
 cp -Rp "$INSTALLED" "$T"
 # Gcenx's builds don't ship the man pages (`make install-lib` installs them).
 rm -rf "$T/share/man"
+# arm64's loader bundle: its identifier must be the provisioning profile's
+# App ID (Wine writes org.winehq.wine). Here, not in sign.sh, so every lane's
+# Info.plist is the same and sign.sh changes only signatures.
+APP="$T/lib/wine/$WINE_ARCH-unix/wine.app"
+if [[ -d "$APP" ]]; then
+    plutil -replace CFBundleIdentifier -string au.gare.callum.wine "$APP/Contents/Info.plist"
+fi
 mkdir -p "$D"
 
 is_macho() { file -b "$1" | grep -q '^Mach-O'; }
 
-# Mach-O files of Wine's own: bin/ and the Unix-side libraries.
+# Mach-O files of Wine's own: bin/ and the Unix-side libraries. Not arm64's
+# loader, wine.app, which is a bundle: sign.sh signs it as one, and changing
+# its binary here would break the seal over its Info.plist and profile.
 wine_machos() {
-    find "$T/bin" "$T/lib/wine/x86_64-unix" -type f | while read -r f; do
+    find "$T/bin" "$T/lib/wine/$WINE_ARCH-unix" -path "$T/lib/wine/$WINE_ARCH-unix/wine.app" -prune -o -type f -print | while read -r f; do
         is_macho "$f" && echo "$f"
     done
 }
@@ -156,12 +165,12 @@ while read -r f; do
                 add_rpath "$f" "@loader_path/../lib"
             fi ;;
         # These find GStreamer's and FFmpeg's libraries in the framework.
-        */x86_64-unix/winegstreamer.so|*/x86_64-unix/winedmo.so)
+        */"$WINE_ARCH"-unix/winegstreamer.so|*/"$WINE_ARCH"-unix/winedmo.so)
             add_rpath "$f" "@loader_path/../../GStreamer.framework/Libraries" ;;
         # The rest dlopen() bundled libraries by leaf name
         # (libgnutls.30.dylib), which dyld looks up through the caller's
-        # rpaths: lib/wine/x86_64-unix/../../ is lib/. As Gcenx's builds.
-        */x86_64-unix/*.so)
+        # rpaths: lib/wine/<arch>-unix/../../ is lib/. As Gcenx's builds.
+        */"$WINE_ARCH"-unix/*.so)
             add_rpath "$f" "@loader_path/../../" ;;
     esac
 done < <(wine_machos; sed "s|^\([^ ]*\) .*|$T/lib/\1|" "$W/bundled-libs.txt")
@@ -202,7 +211,7 @@ done < <(wine_machos)
 # (Not the test programs': those belong to the -tests asset, and nobody
 # debugs them from a release.)
 (cd "$SRC" && find . -name '*.pdb' -path '*-windows/*' -not -path '*/tests/*' -not -path './programs/winetest/*') | while read -r p; do
-    arch="$(basename "$(dirname "$p")")"     # i386-windows, x86_64-windows
+    arch="$(basename "$(dirname "$p")")"     # i386-windows, x86_64-windows, aarch64-windows
     mkdir -p "$D/lib/wine/$arch"
     cp "$SRC/$p" "$D/lib/wine/$arch/"
 done
@@ -240,11 +249,11 @@ if [[ -n "${WMB_QUICK:-}" ]]; then
 The test programs of the modules this quick build changed or was asked for
 (WMB_TESTS). Run one with that build, for all of its tests or just one:
 
-    wine x86_64-windows/user32_test.exe
-    wine x86_64-windows/user32_test.exe win
+    wine $WINE_ARCH-windows/user32_test.exe
+    wine $WINE_ARCH-windows/user32_test.exe win
 EOF
 else
-for arch in i386 x86_64; do
+for arch in i386 "$WINE_ARCH"; do
     exe="$SRC/programs/winetest/$arch-windows/winetest.exe"
     [[ -f "$exe" ]] || die "no $exe: was Wine configured with its tests?"
     mkdir -p "$TS/$arch-windows"
@@ -256,7 +265,7 @@ cat > "$TS/README.md" <<EOF
 \`winetest.exe\` with every one of Wine's test programs built in, from the same
 build as $BUILD_ID. Run it with that build:
 
-    wine x86_64-windows/winetest.exe -h     # options
+    wine $WINE_ARCH-windows/winetest.exe -h     # options
     wine i386-windows/winetest.exe -h       # the 32-bit tests
 
 Not needed to use Wine; it's for testing a build or comparing two.
@@ -265,12 +274,22 @@ fi
 group_end
 
 # --- Gecko and Mono ------------------------------------------------------------
-group_start "Gecko $GECKO_VERSION, Mono $MONO_VERSION"
-mkdir -p "$T/share/wine/gecko" "$T/share/wine/mono"
-tar -xJf "$(fetch "$GECKO_X86_URL" "$GECKO_X86_SHA256")" -C "$T/share/wine/gecko"
-tar -xJf "$(fetch "$GECKO_X86_64_URL" "$GECKO_X86_64_SHA256")" -C "$T/share/wine/gecko"
-tar -xJf "$(fetch "$MONO_URL" "$MONO_SHA256")" -C "$T/share/wine/mono"
-group_end
+# What appwiz asks for on each platform: on arm64, Mono's arm64 package
+# (which also has the x86 and x86_64 runtimes) and no Gecko.
+if [[ "$WMB_ARCH" == arm64 ]]; then
+    group_start "Mono $MONO_VERSION (arm64)"
+    : "${MONO_ARM64_URL:?the inputs file has no MONO_ARM64_URL for arm64 builds}"
+    mkdir -p "$T/share/wine/mono"
+    tar -xJf "$(fetch "$MONO_ARM64_URL" "$MONO_ARM64_SHA256")" -C "$T/share/wine/mono"
+    group_end
+else
+    group_start "Gecko $GECKO_VERSION, Mono $MONO_VERSION"
+    mkdir -p "$T/share/wine/gecko" "$T/share/wine/mono"
+    tar -xJf "$(fetch "$GECKO_X86_URL" "$GECKO_X86_SHA256")" -C "$T/share/wine/gecko"
+    tar -xJf "$(fetch "$GECKO_X86_64_URL" "$GECKO_X86_64_SHA256")" -C "$T/share/wine/gecko"
+    tar -xJf "$(fetch "$MONO_URL" "$MONO_SHA256")" -C "$T/share/wine/mono"
+    group_end
+fi
 
 # --- Sign ----------------------------------------------------------------------
 # Developer ID with WMB_SIGN_IDENTITY set (CI's release builds), else ad hoc.

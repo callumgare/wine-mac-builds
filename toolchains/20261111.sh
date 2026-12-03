@@ -8,6 +8,9 @@
 #
 # Built inside: ghcr.io/cirruslabs/macos-tahoe-xcode:27.2 (see TART_IMAGE).
 
+# What its libraries and tools are built for (macos-x86_64 builds).
+TOOLCHAIN_ARCH="x86_64"
+
 # The macOS + Xcode this toolchain is built and used with. A digest, not a
 # tag, so the same image comes back years later.
 TART_IMAGE="ghcr.io/cirruslabs/macos-tahoe-xcode@sha256:f8315a2f627daf64ab2c4e11d29a4d267953902a16151ee28fcdd7185927c317"

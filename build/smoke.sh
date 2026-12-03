@@ -27,7 +27,7 @@
 # MoltenVK through the toolchain looked fine in the build VM.
 
 source "$(dirname "$0")/lib.sh"
-require_x86_64 "$@"
+if [[ "${WMB_ARCH:-x86_64}" == x86_64 ]]; then require_x86_64 "$@"; fi
 
 [[ $# -eq 2 ]] || die "usage: smoke.sh <flavour> <version>"
 FLAVOUR="$1"; VERSION="$2"
@@ -38,6 +38,17 @@ export PATH; PATH="$(clean_path)"
 W="$WMB_WORK_DIR/$BUILD_ID"
 T="$W/pkg/$BUILD_ID"
 [[ -x "$T/bin/wine" ]] || die "no packaged build at $T; run package.sh first"
+# The probes are built for the build's native Windows arch. The window probe
+# also runs as every arch the build can run: x86_64 builds' 32-bit programs
+# run through WoW64; arm64 builds run x86 programs only with an emulator
+# bundled (FEX's DLLs), and plain Wine's has none.
+PROBE_ARCH="$WINE_ARCH"
+WINDOW_ARCHS=("$WINE_ARCH")
+if [[ "$WMB_ARCH" == x86_64 ]]; then
+    WINDOW_ARCHS=(x86_64 i686)
+elif [[ -f "$T/lib/wine/aarch64-windows/libwow64fex.dll" ]]; then
+    WINDOW_ARCHS=(aarch64 x86_64 i686)
+fi
 LOG="$W/smoke"
 rm -rf "$LOG"; mkdir -p "$LOG"
 
@@ -129,16 +140,16 @@ probe() {
 show() { grep -a "^$2:" "$LOG/$1.log" | sed 's/^/  /' >&2 || true; }
 
 step "Vulkan (tests/probes/vulkan.c)"
-probe x86_64 vulkan
-run 120 vulkan "$T/bin/wine" "$LOG/vulkan-x86_64.exe" || fail "the Vulkan probe failed (see $LOG/vulkan.log)"
+probe "$PROBE_ARCH" vulkan
+run 120 vulkan "$T/bin/wine" "$LOG/vulkan-$PROBE_ARCH.exe" || fail "the Vulkan probe failed (see $LOG/vulkan.log)"
 show vulkan vulkan
 grep -a -q -E '^vulkan: instance created, [1-9]' "$LOG/vulkan.log" ||
     fail "Vulkan found no GPU (see $LOG/vulkan.log)"
 stop_wine
 
-# A window that shows what was painted, from a 64-bit and a 32-bit program
-# (the 32-bit one also proves WoW64 runs programs, not just cmd).
-for arch in x86_64 i686; do
+# A window that shows what was painted, from each arch the build runs (the
+# 32-bit one also proves WoW64 runs programs, not just cmd).
+for arch in "${WINDOW_ARCHS[@]}"; do
     step "a window opens and draws ($arch, tests/probes/window.c)"
     probe "$arch" window -mwindows -lgdi32 -luser32
     run 120 "window-$arch" "$T/bin/wine" "$LOG/window-$arch.exe" ||
@@ -148,15 +159,15 @@ done
 stop_wine
 
 step "Media Foundation has working decoders (tests/probes/media.c)"
-probe x86_64 media -lmfplat -lmfuuid -lole32
-run 300 media "$T/bin/wine" "$LOG/media-x86_64.exe" ||
+probe "$PROBE_ARCH" media -lmfplat -lmfuuid -lole32
+run 300 media "$T/bin/wine" "$LOG/media-$PROBE_ARCH.exe" ||
     { show media media; fail "Media Foundation couldn't create a decoder (see $LOG/media.log)"; }
 show media media
 stop_wine
 
 step "sound plays (tests/probes/audio.c)"
-probe x86_64 audio -lwinmm
-rc=0; run 120 audio "$T/bin/wine" "$LOG/audio-x86_64.exe" || rc=$?
+probe "$PROBE_ARCH" audio -lwinmm
+rc=0; run 120 audio "$T/bin/wine" "$LOG/audio-$PROBE_ARCH.exe" || rc=$?
 show audio audio
 if [[ $rc -eq 2 ]]; then
     # Wine saw no output device. Fine only if the Mac has none either

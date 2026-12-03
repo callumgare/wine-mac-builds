@@ -13,16 +13,21 @@
 # (package.sh takes the tests of the modules in it).
 
 source "$(dirname "$0")/lib.sh"
-require_x86_64 "$@"
+# x86_64 builds run under Rosetta (Wine's configure takes the host from
+# uname -m); arm64 builds natively.
+if [[ "${WMB_ARCH:-x86_64}" == x86_64 ]]; then require_x86_64 "$@"; fi
 
 [[ $# -eq 2 ]] || die "usage: compile.sh <flavour> <version>"
 FLAVOUR="$1"; VERSION="$2"
 load_build_inputs "$FLAVOUR" "$VERSION"
 load_toolchain "$TOOLCHAIN"
 [[ -f "$TC/.complete" ]] || die "toolchain $TOOLCHAIN isn't installed at $TC; run: ./wmb toolchain $TOOLCHAIN"
+[[ "${TOOLCHAIN_ARCH:-x86_64}" == "$WMB_ARCH" ]] ||
+    die "toolchain $TOOLCHAIN is ${TOOLCHAIN_ARCH:-x86_64}, not $WMB_ARCH"
 # A Developer ID build signs and notarizes after the compile: check now that
 # it can.
 check_signing
+check_loader_signing
 
 W="$WMB_WORK_DIR/$BUILD_ID"
 SRC="$BUILD_SRC"      # without the build number; see load_build_inputs
@@ -101,8 +106,8 @@ PREFIX_MAP="-ffile-prefix-map=$SRC=$MAPPED_SRC"
 # most Macs, and it's the same from every builder.
 XCODE_DEV="${DEVELOPER_DIR:-$(xcode-select -p)}"
 XCODE_MAP="-ffile-prefix-map=$XCODE_DEV=/Applications/Xcode.app/Contents/Developer"
-CC="/usr/bin/clang -arch x86_64"
-CXX="/usr/bin/clang++ -arch x86_64"
+CC="/usr/bin/clang -arch $WMB_ARCH"
+CXX="/usr/bin/clang++ -arch $WMB_ARCH"
 # -O2 as Gcenx's Portfile. -g only adds debug info, which package.sh moves
 # into the debug-symbols asset; the shipped binaries end up without it.
 CFLAGS="-O2 -g $PREFIX_MAP $XCODE_MAP"
@@ -207,24 +212,59 @@ GSTREAMER_LIBS="$(fw_pkg_config --libs gstreamer-1.0 gstreamer-video-1.0 gstream
 # 27) did exactly that: every process crashed when creating its first pipe.
 # package.sh fails on any new weak import from libSystem, so a future SDK
 # can't add one unnoticed.
-NEWER_THAN_TARGET=(
-    ac_cv_func_pipe2=no     # macOS 27
-    ac_cv_func_dup3=no      # macOS 27
-)
+NEWER_THAN_TARGET=()
+if [[ "$(ver_num "$DEPLOYMENT_TARGET")" -lt 2700 ]]; then
+    NEWER_THAN_TARGET=(
+        ac_cv_func_pipe2=no     # macOS 27
+        ac_cv_func_dup3=no      # macOS 27
+    )
+fi
+
+# The Windows-side architectures. The flavour's CONFIGURE_ARGS are
+# x86_64's; arm64 changes only these (Wine's ARM64 build: ARM64EC and
+# aarch64 PE files, ARM64X where both, and i386 for WoW64), and keeps
+# everything else.
+ARCH_ARGS=()
+for a in "${CONFIGURE_ARGS[@]}"; do
+    if [[ "$WMB_ARCH" == arm64 ]]; then
+        case "$a" in
+            --enable-archs=i386,x86_64) a="--enable-archs=arm64ec,aarch64,i386" ;;
+            --enable-win64) continue ;;
+            --enable-archs=*) die "CONFIGURE_ARGS has $a; arm64 expects --enable-archs=i386,x86_64 to replace" ;;
+        esac
+    fi
+    ARCH_ARGS+=("$a")
+done
+[[ "$WMB_ARCH" == x86_64 || " ${ARCH_ARGS[*]} " == *" --enable-archs=arm64ec,aarch64,i386 "* ]] ||
+    die "CONFIGURE_ARGS has no --enable-archs=i386,x86_64 to change for arm64"
+
+# arm64: Wine signs its loader, wine.app, at install (ad hoc, as
+# CODESIGN_IDENTITY isn't given) and copies this profile into it, which
+# grants wine.app's restricted entitlement (see AGENTS.md, Signing). sign.sh
+# signs it properly later. Copied to a path that doesn't change between
+# builds, as makedep copies it from wherever configure was told, and the
+# path is part of CONFIGURE_ID.
+PROFILE_ARGS=()
+if [[ "$WMB_ARCH" == arm64 ]]; then
+    mkdir -p "$WMB_WORK_DIR/tools"
+    cp "$WMB_ROOT/build/wine-arm64.provisionprofile" "$WMB_WORK_DIR/tools/wine-arm64.provisionprofile"
+    PROFILE_ARGS=(PROVISIONING_PROFILE="$WMB_WORK_DIR/tools/wine-arm64.provisionprofile")
+fi
 
 # --- Configure -----------------------------------------------------------------
 CONFIGURE=(
     ./configure
     --prefix="$PREFIX"
     --with-mingw="$MINGW_CC"
-    "${CONFIGURE_ARGS[@]}"
+    "${ARCH_ARGS[@]}"
     CC="$CC_LAUNCH$CC" CXX="$CC_LAUNCH$CXX"
     CFLAGS="$CFLAGS" CPPFLAGS="$CPPFLAGS" LDFLAGS="$LDFLAGS"
     CROSSCFLAGS="$CROSSCFLAGS" CROSSLDFLAGS="$CROSSLDFLAGS" CROSSDEBUG="$CROSSDEBUG"
     FFMPEG_CFLAGS="$FFMPEG_CFLAGS" FFMPEG_LIBS="$FFMPEG_LIBS"
     GSTREAMER_CFLAGS="$GSTREAMER_CFLAGS" GSTREAMER_LIBS="$GSTREAMER_LIBS"
     INSTALL="$SRC/tools/install-sh -c"
-    "${NEWER_THAN_TARGET[@]}"
+    ${NEWER_THAN_TARGET[@]+"${NEWER_THAN_TARGET[@]}"}
+    ${PROFILE_ARGS[@]+"${PROFILE_ARGS[@]}"}
 )
 # A tree is reused only if it was configured with exactly this command,
 # with the same toolchain and the same Xcode.
@@ -305,7 +345,7 @@ group_end
     echo "MACOSX_DEPLOYMENT_TARGET=$MACOSX_DEPLOYMENT_TARGET"
     echo "SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH"
     echo "CCACHE=${CC_LAUNCH:+ccache $CCACHE_VERSION}"
-    echo "CONFIGURE_ARGS=${CONFIGURE_ARGS[*]} --with-mingw=<toolchain>/libexec/llvm-mingw/bin/clang"
+    echo "CONFIGURE_ARGS=${ARCH_ARGS[*]} --with-mingw=<toolchain>/libexec/llvm-mingw/bin/clang"
     echo "MINGW_CC_VERSION=$("$TC/libexec/llvm-mingw/bin/clang" --version | head -1)"
     echo "CC_VERSION=$(/usr/bin/clang --version | head -1)"
     echo "XCODE=$(xcodebuild -version | tr '\n' ' ' | sed 's/ $//')"

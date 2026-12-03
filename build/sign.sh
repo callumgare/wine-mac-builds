@@ -23,6 +23,16 @@
 # keep their identifiers. It leaves the Wine version out on purpose: a new
 # identifier asks every privacy question again.
 #
+# arm64 builds' loader, lib/wine/aarch64-unix/wine.app, is a bundle, signed
+# as one last (its Info.plist and provisioning profile sealed), with
+# identifier au.gare.callum.wine and build/entitlements-loader.plist. Its
+# cross-architecture-support entitlement is restricted: macOS kills an
+# ad hoc signed loader at launch (exit 137). So where everything else is
+# ad hoc, wine.app alone is signed with WMB_LOADER_IDENTITY when that's set
+# (a Developer ID whose certificate the profile names; no hardened runtime,
+# no timestamp, as Wine's own build does), and left ad hoc, unable to run,
+# when it isn't.
+#
 # The signature is the only part of a file this changes. tools/same-code
 # compares builds with it left out.
 
@@ -41,6 +51,7 @@ ENTITLED=(bin/wine bin/wineserver lib/wine/x86_64-unix/wine
           lib/GStreamer.framework/Versions/1.0/libexec/gstreamer-1.0/gst-plugin-scanner)
 identity="$(sign_identity)"
 export T ID_PREFIX identity ENTITLEMENTS="$WMB_ROOT/build/entitlements.plist"
+export LOADER_ENTITLEMENTS="$WMB_ROOT/build/entitlements-loader.plist"
 export ENTITLED_LIST="${ENTITLED[*]}"
 
 # sign_one <file>: sign one file; with a Developer ID, retry when the
@@ -49,13 +60,21 @@ sign_one() {
     local f="$1" rel id args try out
     rel="${f#"$T/"}"
     case "$rel" in
+        lib/wine/*-unix/wine.app) id=au.gare.callum.wine ;;        # the profile's App ID
         lib/GStreamer.framework) id=org.freedesktop.gstreamer ;;   # its Info.plist's
         lib/GStreamer.framework/Versions/*/*)
             id="$ID_PREFIX.gstreamer.$(cut -d/ -f5- <<<"$rel" | tr / .)" ;;
         *)  id="$ID_PREFIX.$(tr / . <<<"$rel")" ;;
     esac
     args=(--force --sign "$identity" --identifier "$id")
-    if [[ $identity != - ]]; then
+    if [[ $rel == lib/wine/*-unix/wine.app ]]; then
+        if [[ $identity != - ]]; then
+            args+=(--options runtime --timestamp)
+        elif [[ -n ${WMB_LOADER_IDENTITY:-} ]]; then
+            args=(--force --sign "$WMB_LOADER_IDENTITY" --identifier "$id")
+        fi
+        args+=(--entitlements "$LOADER_ENTITLEMENTS")
+    elif [[ $identity != - ]]; then
         args+=(--options runtime --timestamp)
         [[ " $ENTITLED_LIST " != *" $rel "* ]] || args+=(--entitlements "$ENTITLEMENTS")
     fi
@@ -88,8 +107,19 @@ if [[ -d $G ]]; then
     sign_one "$G" || die "couldn't sign GStreamer.framework"
     n=$((n + 1))
 fi
-machos "$T/bin" "$T/lib" | grep -zv "^$G/" | xargs -0 -n 1 -P 8 bash -c 'sign_one "$0"' ||
+APP="$(find "$T/lib/wine" -maxdepth 2 -type d -name wine.app -path '*-unix/wine.app')"
+machos "$T/bin" "$T/lib" | grep -zv "^$G/" | { if [[ -n $APP ]]; then grep -zv "^$APP/"; else cat; fi; } |
+    xargs -0 -n 1 -P 8 bash -c 'sign_one "$0"' ||
     die "couldn't sign the build's files"
 n=$((n + $(machos "$T/bin" "$T/lib" | tr -cd '\0' | wc -c)))
+if [[ -n $APP ]]; then
+    [[ -f $APP/Contents/embedded.provisionprofile ]] || die "${APP#"$T/"} has no embedded.provisionprofile"
+    [[ "$(plutil -extract CFBundleIdentifier raw "$APP/Contents/Info.plist")" == au.gare.callum.wine ]] ||
+        die "${APP#"$T/"}: Info.plist's CFBundleIdentifier isn't au.gare.callum.wine (package.sh sets it)"
+    sign_one "$APP" || die "couldn't sign ${APP#"$T/"}"
+    if [[ $identity == - && -z ${WMB_LOADER_IDENTITY:-} ]]; then
+        warn "${APP#"$T/"} is signed ad hoc and won't launch; set WMB_LOADER_IDENTITY to run this build"
+    fi
+fi
 log "$n signed"
 group_end

@@ -46,16 +46,18 @@
 # if the Mac offers no accelerated OpenGL (build/hostgl.sh uses it).
 #
 source "$(dirname "$0")/lib.sh"
-require_x86_64 "$@"
 
 if [[ ${1:-} == --tree ]]; then
     [[ $# -eq 2 ]] || die "usage: regress.sh --tree <release dir>"
     T="$(cd "$2" && pwd)"
     [[ -x "$T/bin/wine" && -f "$T/BUILD-INFO.json" ]] || die "$T isn't an unpacked release (no bin/wine or BUILD-INFO.json)"
-    read -r FLAVOUR VERSION BUILD_ID < <(/usr/bin/python3 -I -c '
+    read -r FLAVOUR VERSION BUILD_ID WMB_ARCH < <(/usr/bin/python3 -I -c '
 import json, sys
 d = json.load(open(sys.argv[1]))
-print(d["flavour"], d["wine_version"], d["build_id"])' "$T/BUILD-INFO.json")
+print(d["flavour"], d["wine_version"], d["build_id"], d.get("platform", "macos-x86_64").removeprefix("macos-"))' "$T/BUILD-INFO.json")
+    export WMB_ARCH
+    # x86_64 builds run under Rosetta, arm64 ones natively.
+    if [[ $WMB_ARCH == x86_64 ]]; then require_x86_64 "$@"; fi
     LOG="${WMB_WORK_DIR}/regress-$BUILD_ID"
     compiler() {
         local c
@@ -66,6 +68,7 @@ print(d["flavour"], d["wine_version"], d["build_id"])' "$T/BUILD-INFO.json")
     }
 else
     [[ $# -eq 2 ]] || die "usage: regress.sh <flavour> <version> | --tree <release dir>"
+    if [[ "${WMB_ARCH:-x86_64}" == x86_64 ]]; then require_x86_64 "$@"; fi
     FLAVOUR="$1"; VERSION="$2"
     load_build_inputs "$FLAVOUR" "$VERSION"
     load_toolchain "$TOOLCHAIN"
@@ -76,6 +79,17 @@ else
     LOG="$W/regress"
     compiler() { echo "$TC/libexec/llvm-mingw/bin/$1-w64-mingw32-clang"; }
 fi
+
+# The Windows programs this build can run: an x86_64 build's 64- and 32-bit
+# ones; an arm64 build's aarch64 ones, and x86 ones only when it bundles an
+# emulator (FEX). A test whose Arch: lists none of them is skipped.
+case "$WMB_ARCH" in
+    x86_64) RUNS=" i686 x86_64 " ;;
+    arm64)
+        RUNS=" aarch64 "
+        [[ ! -f "$T/lib/wine/aarch64-windows/libwow64fex.dll" ]] || RUNS=" aarch64 i686 x86_64 " ;;
+    *) die "regress: unknown platform macos-$WMB_ARCH" ;;
+esac
 
 rm -rf "$LOG"; mkdir -p "$LOG"
 export WINEPREFIX="$LOG/prefix" WINEDEBUG=-all WINEDLLOVERRIDES="winedbg.exe=d;mscoree=;mshtml="
@@ -183,6 +197,15 @@ for src in "$WMB_ROOT"/tests/regress/*.c "$WMB_ROOT"/tests/regress/*.sh; do
         skipped+=("$name"); continue
     fi
 
+    runnable=()
+    for arch in "${archs[@]}"; do
+        if [[ $arch == sh || $RUNS == *" $arch "* ]]; then runnable+=("$arch"); fi
+    done
+    if [[ ${#runnable[@]} -eq 0 ]]; then
+        log "regress: $name: skipped (${archs[*]} programs; this build runs:$RUNS)"
+        skipped+=("$name"); continue
+    fi
+    archs=("${runnable[@]}")
     for arch in "${archs[@]}"; do
         id="$name" base="$name"
         [[ ${#archs[@]} -eq 1 ]] || id="$name ($arch)" base="$name-$arch"

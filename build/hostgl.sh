@@ -50,8 +50,11 @@ tar -xJf "$ARCHIVE" -C "$H"
 tc_id="$(/usr/bin/python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["toolchain"]["id"])' "$T/BUILD-INFO.json")"
 load_toolchain "$tc_id"
 MINGW="$H/llvm-mingw-$tc_id"
-if [[ ! -x "$MINGW/bin/i686-w64-mingw32-clang" ]]; then
-    src="$(fetch_ghcr_blob "$TOOLCHAIN_ARCHIVE_REPO" "$TOOLCHAIN_ARCHIVE_SHA256" "toolchain-$tc_id-macos-x86_64.tar.xz")"
+# An installed toolchain's own (one not yet published has no archive).
+if [[ -f "$TC/.complete" && -x "$TC/libexec/llvm-mingw/bin/i686-w64-mingw32-clang" ]]; then
+    MINGW="$TC/libexec/llvm-mingw"
+elif [[ ! -x "$MINGW/bin/i686-w64-mingw32-clang" ]]; then
+    src="$(fetch_ghcr_blob "$TOOLCHAIN_ARCHIVE_REPO" "$TOOLCHAIN_ARCHIVE_SHA256" "toolchain-$tc_id-macos-${TOOLCHAIN_ARCH:-x86_64}.tar.xz")"
     log "hostgl: unpacking llvm-mingw from toolchain $tc_id"
     rm -rf "$MINGW.new"; mkdir -p "$MINGW.new"
     tar -xJf "$src" -C "$MINGW.new" "$tc_id/libexec/llvm-mingw"

@@ -13,8 +13,9 @@
 #   - the i386 half isn't empty (else every 32-bit program fails, c0000135);
 #   - every PE file is in the folder for its machine, and has no DWARF debug
 #     sections (symbols belong in the -debug asset);
-#   - every Mach-O is x86_64, its code signature verifies, and its minimum
-#     macOS is no newer than the build's;
+#   - every Mach-O is for the build's arch, its code signature verifies, and
+#     its minimum macOS is no newer than the build's; arm64's loader,
+#     wine.app, is a signed bundle with the provisioning profile inside;
 #   - Gecko and Mono are the versions this Wine asks for (addons.c);
 #   - no file mentions the build machine's paths, nor does the -debug asset
 #     mention the build directory;
@@ -37,8 +38,8 @@ fail() { fails+=("$*"); warn "$*"; }
 group_start "Static checks"
 
 # --- Layout ---------------------------------------------------------------------
-for p in bin/wine bin/wineserver lib/wine/x86_64-unix/ntdll.so lib/wine/x86_64-windows/ntdll.dll \
-         lib/wine/i386-windows/ntdll.dll lib/wine/x86_64-windows/wow64.dll \
+for p in bin/wine bin/wineserver lib/wine/$WINE_ARCH-unix/ntdll.so lib/wine/$WINE_ARCH-windows/ntdll.dll \
+         lib/wine/i386-windows/ntdll.dll lib/wine/$WINE_ARCH-windows/wow64.dll \
          share/wine/wine.inf share/vulkan/icd.d/MoltenVK_icd.json lib/libMoltenVK.dylib \
          lib/GStreamer.framework BUILD-INFO.json README.md LICENSES/wine/COPYING.LIB; do
     [[ -e "$T/$p" ]] || fail "missing $p"
@@ -50,17 +51,22 @@ icd_lib="$(sed -n 's/.*"library_path" *: *"\([^"]*\)".*/\1/p' "$T/share/vulkan/i
 
 # --- Both halves of the Windows side -------------------------------------------
 n32="$(find "$T/lib/wine/i386-windows" -type f | wc -l | tr -d ' ')"
-n64="$(find "$T/lib/wine/x86_64-windows" -type f | wc -l | tr -d ' ')"
-log "PE files: $n32 i386, $n64 x86_64"
+n64="$(find "$T/lib/wine/$WINE_ARCH-windows" -type f | wc -l | tr -d ' ')"
+log "PE files: $n32 i386, $n64 $WINE_ARCH"
 [[ $n32 -gt 500 ]] || fail "only $n32 files in lib/wine/i386-windows: the 32-bit half is missing"
-[[ $n64 -gt 500 ]] || fail "only $n64 files in lib/wine/x86_64-windows"
+[[ $n64 -gt 500 ]] || fail "only $n64 files in lib/wine/$WINE_ARCH-windows"
+# arm64: aarch64-windows holds aarch64 and ARM64X files (machine 0xaa64),
+# and a few Wine builds as pure ARM64EC (0x8664), which is right for them.
+# (Found in 11.23's build; a new one shows up here.)
+ARM64EC_ONLY="dpnsvr.exe hh.exe iexplore.exe vcruntime140_1.dll xtajit64.dll"
 
 # Machine type and debug sections, from each PE's headers (Python: no
 # objdump on a stock Mac).
-/usr/bin/python3 -I - "$T/lib/wine" > "$WMB_WORK_DIR/pe-check.txt" <<'PY' || fail "PE check failed to run"
+/usr/bin/python3 -I - "$T/lib/wine" "$WINE_ARCH" "$ARM64EC_ONLY" > "$WMB_WORK_DIR/pe-check.txt" <<'PY' || fail "PE check failed to run"
 import os, struct, sys
-root = sys.argv[1]
-want = {"i386-windows": 0x14c, "x86_64-windows": 0x8664}
+root, wine_arch, arm64ec_only = sys.argv[1], sys.argv[2], set(sys.argv[3].split())
+want = {"i386-windows": 0x14c, "x86_64-windows": 0x8664, "aarch64-windows": 0xaa64}
+want = {a: m for a, m in want.items() if a in ("i386-windows", f"{wine_arch}-windows")}
 for arch, machine in want.items():
     d = os.path.join(root, arch)
     for name in sorted(os.listdir(d)):
@@ -73,7 +79,10 @@ for arch, machine in want.items():
         if head[off:off + 4] != b"PE\0\0":
             continue                      # 16-bit modules
         m, nsec = struct.unpack_from("<HH", head, off + 4)
-        if m != machine:
+        if arch == "aarch64-windows" and name in arm64ec_only:
+            if m != 0x8664:
+                print(f"{arch}/{name}: machine {m:#x}, expected 0x8664 (ARM64EC)")
+        elif m != machine:
             print(f"{arch}/{name}: machine {m:#x}, expected {machine:#x}")
         optsize = struct.unpack_from("<H", head, off + 20)[0]
         sec = off + 24 + optsize
@@ -89,15 +98,14 @@ if [[ -s "$WMB_WORK_DIR/pe-check.txt" ]]; then
 fi
 
 # --- Mach-O files ---------------------------------------------------------------
-# minos as a comparable number: 10.15 -> 1015, 14.0 -> 1400
-ver_num() { awk -F. '{ printf "%d%02d\n", $1, $2 }' <<<"$1"; }
+# minos as a comparable number (ver_num, lib.sh)
 target="$(ver_num "$DEPLOYMENT_TARGET")"
 : > "$WMB_WORK_DIR/macho-check.txt"
 team="$(sign_team)"   # empty for an ad hoc build
 [[ "$(sign_identity)" == - || -n $team ]] || fail "WMB_SIGN_IDENTITY ($WMB_SIGN_IDENTITY) names no team"
 while read -r f; do
     rel="${f#"$T/"}"
-    lipo -archs "$f" 2>/dev/null | grep -qw x86_64 || echo "$rel: no x86_64 code" >> "$WMB_WORK_DIR/macho-check.txt"
+    lipo -archs "$f" 2>/dev/null | grep -qw "$WMB_ARCH" || echo "$rel: no $WMB_ARCH code" >> "$WMB_WORK_DIR/macho-check.txt"
     # Every file is signed (sign.sh), GStreamer's included. With a Developer
     # ID, notarization also needs the team's certificate, the hardened
     # runtime and a secure timestamp on each.
@@ -109,9 +117,9 @@ while read -r f; do
         grep -q 'flags=0x[0-9a-f]*(.*runtime' <<<"$sig" || echo "$rel: no hardened runtime" >> "$WMB_WORK_DIR/macho-check.txt"
         grep -q '^Timestamp=' <<<"$sig" || echo "$rel: no secure timestamp" >> "$WMB_WORK_DIR/macho-check.txt"
     fi
-    # The x86_64 slice's minimum macOS (LC_BUILD_VERSION minos, or the older
+    # The build arch's minimum macOS (LC_BUILD_VERSION minos, or the older
     # LC_VERSION_MIN_MACOSX version).
-    minos="$(otool -arch x86_64 -l "$f" 2>/dev/null | awk '
+    minos="$(otool -arch "$WMB_ARCH" -l "$f" 2>/dev/null | awk '
         /cmd LC_BUILD_VERSION/ {b=1} b && /minos/ {print $2; exit}
         /cmd LC_VERSION_MIN_MACOSX/ {v=1} v && / version/ {print $2; exit}')"
     if [[ -z "$minos" ]]; then
@@ -121,14 +129,45 @@ while read -r f; do
     fi
 done < <(find "$T/bin" "$T/lib" -type f -perm -u+x -o -type f -name '*.dylib' -o -type f -name '*.so' |
          sort -u | while read -r f; do file -b "$f" | grep -q '^Mach-O' && echo "$f"; done)
+# arm64's loader: the bundle's signature (which seals its Info.plist and
+# profile), the profile's App ID as identifier, and in a Developer ID build
+# the same team, runtime and timestamp as every file. In ad hoc builds it's
+# signed with WMB_LOADER_IDENTITY when set (sign.sh), else it can't run.
+APP="$T/lib/wine/$WINE_ARCH-unix/wine.app"
+if [[ "$WMB_ARCH" == arm64 ]]; then
+    if [[ ! -d "$APP" ]]; then
+        echo "lib/wine/$WINE_ARCH-unix/wine.app: missing" >> "$WMB_WORK_DIR/macho-check.txt"
+    else
+        rel="lib/wine/$WINE_ARCH-unix/wine.app"
+        [[ -f "$APP/Contents/embedded.provisionprofile" ]] ||
+            echo "$rel: no embedded.provisionprofile" >> "$WMB_WORK_DIR/macho-check.txt"
+        if ! why="$(codesign --verify --strict "$APP" 2>&1)"; then
+            echo "$rel: code signature doesn't verify: ${why##*: }" >> "$WMB_WORK_DIR/macho-check.txt"
+        else
+            sig="$(codesign -dvv "$APP" 2>&1)"
+            grep -qx 'Identifier=au.gare.callum.wine' <<<"$sig" ||
+                echo "$rel: identifier isn't au.gare.callum.wine" >> "$WMB_WORK_DIR/macho-check.txt"
+            if [[ -n $team ]]; then
+                grep -qx "TeamIdentifier=$team" <<<"$sig" || echo "$rel: not signed by team $team" >> "$WMB_WORK_DIR/macho-check.txt"
+                grep -q 'flags=0x[0-9a-f]*(.*runtime' <<<"$sig" || echo "$rel: no hardened runtime" >> "$WMB_WORK_DIR/macho-check.txt"
+                grep -q '^Timestamp=' <<<"$sig" || echo "$rel: no secure timestamp" >> "$WMB_WORK_DIR/macho-check.txt"
+            fi
+        fi
+    fi
+fi
 if [[ -s "$WMB_WORK_DIR/macho-check.txt" ]]; then
     head -30 "$WMB_WORK_DIR/macho-check.txt" >&2
     fail "$(wc -l < "$WMB_WORK_DIR/macho-check.txt" | tr -d ' ') Mach-O problems (above)"
 fi
 
 # --- Gecko and Mono match what this Wine asks for -------------------------------
-[[ -d "$T/share/wine/gecko/wine-gecko-$GECKO_VERSION-x86" ]] || fail "no Gecko $GECKO_VERSION (x86)"
-[[ -d "$T/share/wine/gecko/wine-gecko-$GECKO_VERSION-x86_64" ]] || fail "no Gecko $GECKO_VERSION (x86_64)"
+if [[ "$WMB_ARCH" == arm64 ]]; then
+    # appwiz has no Gecko for aarch64.
+    [[ ! -e "$T/share/wine/gecko" ]] || fail "share/wine/gecko in an arm64 build"
+else
+    [[ -d "$T/share/wine/gecko/wine-gecko-$GECKO_VERSION-x86" ]] || fail "no Gecko $GECKO_VERSION (x86)"
+    [[ -d "$T/share/wine/gecko/wine-gecko-$GECKO_VERSION-x86_64" ]] || fail "no Gecko $GECKO_VERSION (x86_64)"
+fi
 [[ -d "$T/share/wine/mono/wine-mono-$MONO_VERSION" ]] || fail "no Mono $MONO_VERSION"
 others="$(ls "$T/share/wine/gecko" "$T/share/wine/mono" 2>/dev/null | grep -v -e "^wine-gecko-$GECKO_VERSION-" -e "^wine-mono-$MONO_VERSION\$" -e ':$' -e '^$' || true)"
 [[ -z "$others" ]] || fail "other add-on versions in share/wine: $others"
@@ -174,8 +213,8 @@ for lib in "$T"/lib/*.dylib; do
 done
 
 # --- Every bundled library loads on its own ---------------------------------------
-# In smoke.sh's sandbox (toolchain and library folders unreadable), under
-# Rosetta: a library that only loaded because the build machine had a copy
+# In smoke.sh's sandbox (toolchain and library folders unreadable), as the
+# build's arch (under Rosetta for x86_64): a library that only loaded because the build machine had a copy
 # of something it needs fails here. (dappermint/winecx-gptk found a libiconv
 # mismatch that way.)
 PROFILE='(version 1)
@@ -184,7 +223,7 @@ PROFILE='(version 1)
     (subpath "/opt/wmb") (subpath "/opt/local") (subpath "/usr/local")
     (subpath "/opt/homebrew") (subpath "/Library/Frameworks"))'
 for lib in "$T"/lib/*.dylib; do
-    sandbox-exec -p "$PROFILE" /usr/bin/arch -x86_64 /usr/bin/python3 -I -c \
+    sandbox-exec -p "$PROFILE" /usr/bin/arch "-$WMB_ARCH" /usr/bin/python3 -I -c \
         'import ctypes, sys; ctypes.CDLL(sys.argv[1])' "$lib" 2> "$WMB_WORK_DIR/dlopen.txt" ||
         fail "lib/$(basename "$lib") doesn't load on its own: $(tail -1 "$WMB_WORK_DIR/dlopen.txt")"
 done

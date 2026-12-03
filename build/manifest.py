@@ -24,6 +24,7 @@ import patches as patchsets  # noqa: E402
 SCHEMA_VERSION = 1
 
 env = os.environ
+ARCH = env.get("WMB_ARCH") or "x86_64"   # the platform: macos-<ARCH>
 W = pathlib.Path(env["W"])
 T = pathlib.Path(env["T"])              # the release tree
 SRC = pathlib.Path(env["BUILD_SRC"])     # the compiled source tree
@@ -206,7 +207,9 @@ tc_archive_sha = ((TC / ".archive-sha256").read_text().strip()
 
 for key, name, lic in (("moltenvk", "MoltenVK", "Apache-2.0"),
                        ("gstreamer", "GStreamer.framework", "LGPL-2.0-or-later")):
-    version, digest = tc_info[key].split()
+    # "<version> <sha256>", and for an arm64 toolchain's GStreamer more after
+    # (its devel package's sha256 and a note).
+    version, digest = tc_info[key].split()[:2]
     components.append({"name": name, "version": version, "license": lic, "sha256": digest})
 
 # MoltenVK's LICENSE, kept from its release archive by the toolchain.
@@ -244,12 +247,17 @@ if bcdec.exists():
     else:
         missing_licenses.append("bcdec")
 
-components.append({"name": "wine-gecko", "version": env["GECKO_VERSION"], "license": "MPL-2.0",
-                   "files": [{"url": env["GECKO_X86_URL"], "sha256": env["GECKO_X86_SHA256"]},
-                             {"url": env["GECKO_X86_64_URL"], "sha256": env["GECKO_X86_64_SHA256"]}]})
+# What package.sh put in: on arm64, Mono's arm64 package and no Gecko.
+if ARCH == "arm64":
+    mono_file = {"url": env["MONO_ARM64_URL"], "sha256": env["MONO_ARM64_SHA256"]}
+else:
+    components.append({"name": "wine-gecko", "version": env["GECKO_VERSION"], "license": "MPL-2.0",
+                       "files": [{"url": env["GECKO_X86_URL"], "sha256": env["GECKO_X86_SHA256"]},
+                                 {"url": env["GECKO_X86_64_URL"], "sha256": env["GECKO_X86_64_SHA256"]}]})
+    mono_file = {"url": env["MONO_URL"], "sha256": env["MONO_SHA256"]}
 components.append({"name": "wine-mono", "version": env["MONO_VERSION"],
                    "license": "MIT AND others (see its own licence files)",
-                   "files": [{"url": env["MONO_URL"], "sha256": env["MONO_SHA256"]}]})
+                   "files": [mono_file]})
 
 # --- BUILD-INFO.json ------------------------------------------------------------
 compile_env = kv_file(W / "compile-env.txt")
@@ -276,7 +284,7 @@ info = {
     "wine_version_string": f"wine-{env['WINE_VERSION']}" + (
         f" ({env['FLAVOUR']})" if "version-label" in env["PATCH_SETS_LIST"].split() else ""),
     "build_number": int(env["BUILD_NUMBER"]),
-    "platform": "macos-x86_64",
+    "platform": f"macos-{ARCH}",
     "minimum_macos": env["DEPLOYMENT_TARGET"],
     "source_date_epoch": int(env["WINE_RELEASE_EPOCH"]),
     # Who signed the Mach-O files (build/sign.sh): a Developer ID team, or

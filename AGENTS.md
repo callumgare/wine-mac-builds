@@ -32,9 +32,15 @@ projects.
   `./wmb host build …` (the same on the Mac in the user's GUI session, which
   is how CI makes releases, signed and notarized; identical to a VM build
   apart from `BUILD-INFO.json` and the code signatures), `./wmb vm quick …`
-  (a test build; see below), `./wmb regress --tree <dir>`.
+  (a test build; see below), `./wmb regress --tree <dir>`. Each builds
+  `macos-x86_64` unless `WMB_ARCH=arm64` says `macos-arm64`, which needs
+  macOS 27 and the arm64 toolchain (see Signing for `WMB_LOADER_IDENTITY`),
+  and isn't built in VMs yet (vm.sh refuses it). build.yml builds each
+  platform the flavour lists, one after the other, under one build number,
+  and `tools/publish <build name>` publishes them together.
 - `flavours/` defines each flavour: its base, its patch sets
-  (`PATCH_SETS`) and the Wine versions it's built for (`VERSIONS`).
+  (`PATCH_SETS`), the Wine versions it's built for (`VERSIONS`) and, per
+  version, its platforms (`PLATFORMS_<version>`, default x86_64 only).
   `inputs/<base>/<version>.sh` pins a version's sources. `tools/pin
   <flavour> <version>` adds a version. New WineHQ releases are found
   daily by `.github/workflows/detect.yml` (`tools/new-releases`): it pins
@@ -89,11 +95,12 @@ projects.
   Settings, Privacy & Security) is exempt from Gatekeeper, so run the
   check that matters, a downloaded and quarantined archive, as a user
   without that.
-- `build/wine-arm64.provisionprofile` is for ARM64 builds, which we don't
-  make yet. From 11.23, WineHQ wraps the ARM64 loader in `wine.app` and
-  signs it with `com.apple.developer.cross-architecture-support`, a
-  restricted entitlement that needs a provisioning profile
-  (`PROVISIONING_PROFILE` in configure). This profile is a Developer ID
+- `build/wine-arm64.provisionprofile` is for arm64 builds (`macos-arm64`,
+  `WMB_ARCH=arm64`). From 11.23, WineHQ wraps the ARM64 loader in
+  `wine.app` and signs it with
+  `com.apple.developer.cross-architecture-support`, a restricted
+  entitlement that needs a provisioning profile (`PROVISIONING_PROFILE` in
+  configure, which compile.sh passes). This profile is a Developer ID
   profile for App ID `au.gare.callum.wine`, and grants that entitlement.
   It isn't secret: every ARM64 build ships a copy as
   `wine.app/Contents/embedded.provisionprofile`. `wine.app` must be signed
@@ -101,7 +108,21 @@ projects.
   names, which expires 2027-12-30; a renewed certificate needs a new
   profile. Read it with `security cms -D -i <file>`. Without the profile,
   macOS kills a program that has the entitlement as it launches (exit
-  137; meeka, macOS 26.7.2, 2026-12-02).
+  137; meeka, macOS 26.7.2, 2026-12-02). An ad hoc `wine.app` is killed
+  the same way, so in builds that are otherwise ad hoc (quick, local, VM)
+  sign.sh signs `wine.app` alone with `WMB_LOADER_IDENTITY` (that Developer
+  ID; no hardened runtime), which needs the GUI session's keychain like
+  any Developer ID signing. Without it the build's `wine.app` stays ad hoc
+  and can't run. package.sh sets `wine.app`'s `CFBundleIdentifier`;
+  sign.sh signs it as a bundle, last, with
+  `build/entitlements-loader.plist`.
+- WineHQ's ARM64 loader needs macOS 27 (its README; the loader is linked
+  `-x86_64_layout_emulation`). On macOS 26.6 `wine.app` starts and dyld
+  fails to map the shared cache ("syscall to map cache into shared region
+  failed"; Tart guest, 2026-12-03); in a macOS 27.0 Tart guest it runs.
+  arm64 toolchains and builds therefore target 27.0 and are built on
+  macOS 27: dyld refuses to run configure's test programs on an older
+  macOS.
 
 ## Fixing a bug
 
@@ -314,7 +335,9 @@ projects.
   `sample` still read them (shown on meeka, 2026-11-30, signed 11.22
   wineserver). To debug, use a quick or VM build (ad hoc, no hardened
   runtime), or re-sign a copy of the release ad hoc:
-  `WMB_SIGN_IDENTITY= build/sign.sh <copy> <Wine version>`.
+  `WMB_SIGN_IDENTITY= build/sign.sh <copy> <Wine version>`. For an arm64
+  build set `WMB_LOADER_IDENTITY` too, or its ad hoc `wine.app` won't
+  launch.
 - `lldb` attaches to Rosetta-translated Wine processes and shows x86
   registers. `sample` shows only native frames.
 - "Exception c0000005 in system thread at <addr>" is a crash in a macOS

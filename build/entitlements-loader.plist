@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Entitlements of arm64 builds' loader, lib/wine/aarch64-unix/wine.app
+  (build/sign.sh): build/entitlements.plist's four, for the same reasons,
+  plus cross-architecture-support, which Wine's own build gives it
+  (loader/wine_arm64_entitlements.plist) and which lets it run with 4K pages
+  and an x86_64-style address layout. It's a restricted entitlement:
+  macOS kills the loader at launch unless the provisioning profile inside
+  wine.app (build/wine-arm64.provisionprofile) grants it, which needs the
+  identifier au.gare.callum.wine and the profile's certificate.
+  Shown on meeka (macOS 27.2.1, 2026-12-03): these five with the hardened
+  runtime run aarch64, x86_64 and i686 programs; cross-architecture-support
+  alone with the hardened runtime doesn't.
+-->
+<plist version="1.0">
+<dict>
+	<key>com.apple.developer.cross-architecture-support</key>
+	<true/>
+	<key>com.apple.security.cs.allow-unsigned-executable-memory</key>
+	<true/>
+	<key>com.apple.security.cs.disable-library-validation</key>
+	<true/>
+	<key>com.apple.security.cs.allow-dyld-environment-variables</key>
+	<true/>
+	<key>com.apple.security.device.audio-input</key>
+	<true/>
+</dict>
+</plist>

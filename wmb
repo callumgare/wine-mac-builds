@@ -72,7 +72,7 @@ case "$cmd" in
         # On a Mac (not in a build VM, where vm.sh runs them afterwards on
         # the host), the OpenGL tests run straight away. WMB_HOST_GL=0 skips.
         if [[ ${WMB_LANE:-} != tart && ${WMB_HOST_GL:-1} == 1 ]]; then
-            "$ROOT/build/hostgl.sh" "${WMB_OUT_DIR:-$ROOT/out}/wine-$( [[ $1 == wine ]] || echo "$1-")$2-quick$WMB_QUICK-macos-x86_64.tar.xz"
+            "$ROOT/build/hostgl.sh" "${WMB_OUT_DIR:-$ROOT/out}/wine-$( [[ $1 == wine ]] || echo "$1-")$2-quick$WMB_QUICK-macos-${WMB_ARCH:-x86_64}.tar.xz"
         fi ;;
     host)
         exec "$ROOT/build/host.sh" "$@" ;;

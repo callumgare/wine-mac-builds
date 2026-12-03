@@ -205,8 +205,16 @@ components.append({
                "upstream": [env["MOLTENVK_URL"]]}],
     "source": f"https://github.com/KhronosGroup/MoltenVK/tree/v{env['MOLTENVK_VERSION']}",
 })
-gst_files = [{"name": os.path.basename(env["GSTREAMER_URL"]), "sha256": env["GSTREAMER_SHA256"],
-              "upstream": [env["GSTREAMER_URL"]], "note": "the framework as bundled; not kept"}]
+if env.get("GSTREAMER_PKG_URL"):
+    # An arm64 toolchain's: freedesktop.org's packages, thinned to arm64.
+    gst_files = [{"name": os.path.basename(env[f"{k}_URL"]), "sha256": env[f"{k}_SHA256"],
+                  "upstream": [env[f"{k}_URL"]], "note": "the framework as bundled (thinned); not kept"}
+                 for k in ("GSTREAMER_PKG", "GSTREAMER_DEVEL_PKG")]
+    gst_upstream = f"https://gitlab.freedesktop.org/gstreamer/cerbero/-/tree/{env['GSTREAMER_VERSION']}"
+else:
+    gst_files = [{"name": os.path.basename(env["GSTREAMER_URL"]), "sha256": env["GSTREAMER_SHA256"],
+                  "upstream": [env["GSTREAMER_URL"]], "note": "the framework as bundled; not kept"}]
+    gst_upstream = f"https://github.com/Sikarugir-App/gstreamer/tree/{env['GSTREAMER_VERSION']}"
 gst_src = [(env.get(f"GSTREAMER_SRC_{k}_URL"), env.get(f"GSTREAMER_SRC_{k}_SHA256"))
            for k in ("BUNDLE", "CERBERO", "MODULES", "FREI0R", "DVDNAV", "DVDREAD", "SVTJPEGXS")]
 if all(url and sha for url, sha in gst_src):
@@ -228,7 +236,7 @@ components.append({
     "license": "LGPL-2.0-or-later, and its parts' own licences",
     "note": gst_note,
     "files": gst_files,
-    "source": f"https://github.com/Sikarugir-App/gstreamer/tree/{env['GSTREAMER_VERSION']}",
+    "source": gst_upstream,
 })
 
 sources = {
@@ -240,7 +248,7 @@ sources = {
         "toolchain": env["TOOLCHAIN"],
         "registry_blob": f"ghcr.io/{env['TOOLCHAIN_ARCHIVE_REPO']}@sha256:{env['TOOLCHAIN_SOURCES_SHA256']}",
         "sha256": env["TOOLCHAIN_SOURCES_SHA256"],
-        "top_folder": f"toolchain-{env['TOOLCHAIN']}-macos-x86_64-sources",
+        "top_folder": f"toolchain-{env['TOOLCHAIN']}-macos-{env.get('TOOLCHAIN_ARCH') or 'x86_64'}-sources",
     },
     "components": components,
 }

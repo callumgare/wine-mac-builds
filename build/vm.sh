@@ -64,6 +64,11 @@ case "$1" in
     *) die "vm: don't know which image '$1' needs" ;;
 esac
 load_toolchain "$tc_id"
+# Not yet for arm64: the guest isn't given WMB_ARCH, signing wine.app
+# needs the host's keychain, and the image (macOS 27 with Xcode, 93 GB)
+# hasn't been tried. Build arm64 with `wmb host`.
+[[ ${TOOLCHAIN_ARCH:-x86_64} == x86_64 && ${WMB_ARCH:-x86_64} == x86_64 ]] ||
+    die "vm: arm64 builds and toolchains don't run in VMs yet; use ./wmb host (or ./wmb toolchain) on a Mac with macOS 27"
 
 command -v tart >/dev/null || die "tart isn't installed (brew install openai/tools/tart)"
 # A process launchd started (a runner run as a LaunchAgent) can't read a

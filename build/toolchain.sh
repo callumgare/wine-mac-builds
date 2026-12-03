@@ -8,27 +8,43 @@
 # deployment target, the shipped libraries Gcenx's builds carry, and the
 # prebuilt llvm-mingw, MoltenVK and GStreamer.framework.
 #
-# With --archive, also writes out/toolchain-<id>-macos-x86_64.tar.xz and a
+# With --archive, also writes out/toolchain-<id>-macos-<arch>.tar.xz and a
 # tarball of every source file MacPorts downloaded.
+#
+# <arch> is the toolchain's TOOLCHAIN_ARCH: x86_64 (the default, for
+# toolchains defined before it existed) or arm64.
 #
 # Meant to run in a fresh VM from the toolchain's TART_IMAGE. It needs sudo
 # only to create /opt/wmb.
 
 source "$(dirname "$0")/lib.sh"
-# Everything runs as x86_64 under Rosetta, MacPorts included, so every
-# configure script it starts sees an x86_64 host. (Run natively, MacPorts is
-# arm64 and so are the configure scripts it starts: they detect an ARM host
-# and, like nettle's, pick ARM assembly for an x86_64 build.) Xcode's clang
-# targets arm64 by default even under Rosetta, so MacPorts itself is built
-# with -arch x86_64, and checked.
-require_x86_64 "$@"
-
+ARGS=("$@")
 [[ $# -ge 1 ]] || die "usage: toolchain.sh <id> [--archive]"
 ID="$1"; shift
 ARCHIVE=0
 [[ "${1:-}" == "--archive" ]] && ARCHIVE=1
 
 load_toolchain "$ID"
+TOOLCHAIN_ARCH="${TOOLCHAIN_ARCH:-x86_64}"
+case "$TOOLCHAIN_ARCH" in
+    # Everything runs as x86_64 under Rosetta, MacPorts included, so every
+    # configure script it starts sees an x86_64 host. (Run natively, MacPorts
+    # is arm64 and so are the configure scripts it starts: they detect an ARM
+    # host and, like nettle's, pick ARM assembly for an x86_64 build.)
+    # Xcode's clang targets arm64 by default even under Rosetta, so MacPorts
+    # itself is built with -arch x86_64, and checked.
+    x86_64) require_x86_64 "${ARGS[@]}" ;;
+    # Natively. The configure scripts MacPorts starts run their test
+    # programs, which dyld refuses when their minimum macOS
+    # (DEPLOYMENT_TARGET) is newer than the running one: build an arm64
+    # toolchain on a Mac at DEPLOYMENT_TARGET or later.
+    arm64)
+        [[ "$(uname -m)" == arm64 ]] || die "an arm64 toolchain is built on an arm64 Mac"
+        [[ "$(ver_num "$(sw_vers -productVersion)")" -ge "$(ver_num "$DEPLOYMENT_TARGET")" ]] ||
+            die "toolchain $ID targets macOS $DEPLOYMENT_TARGET; this Mac runs $(sw_vers -productVersion)"
+        ;;
+    *) die "toolchains/$ID.sh: unknown TOOLCHAIN_ARCH '$TOOLCHAIN_ARCH'" ;;
+esac
 
 # One compiler for everything: Xcode's.
 #
@@ -77,7 +93,7 @@ export MACOSX_DEPLOYMENT_TARGET="$DEPLOYMENT_TARGET"
 # CCC_OVERRIDE_OPTIONS says so ("#" keeps it quiet); macports.conf's
 # extra_env (below) passes it through. Only for the toolchain: Wine's build
 # also runs llvm-mingw's clang.
-export CCC_OVERRIDE_OPTIONS="# +-arch +x86_64"
+export CCC_OVERRIDE_OPTIONS="# +-arch +$TOOLCHAIN_ARCH"
 # More variables for every port's build (MACPORTS_EXTRA_ENV, NAME=value),
 # e.g. ZERO_AR_DATE=1 so the linker's debug map doesn't record object file
 # times, which made two builds of one toolchain id differ.
@@ -93,7 +109,7 @@ if [[ ! -w "$WMB_TOOLCHAINS_DIR" ]] && ! mkdir -p "$WMB_TOOLCHAINS_DIR" 2>/dev/n
     sudo mkdir -p "$WMB_TOOLCHAINS_DIR"
     sudo chown "$(id -u):$(id -g)" "$WMB_TOOLCHAINS_DIR"
 fi
-ARCHIVE_FILE="$WMB_OUT_DIR/toolchain-$ID-macos-x86_64.tar.xz"
+ARCHIVE_FILE="$WMB_OUT_DIR/toolchain-$ID-macos-$TOOLCHAIN_ARCH.tar.xz"
 
 if [[ -f "$TC/.complete" ]]; then
     log "Toolchain $ID is already at $TC"
@@ -134,7 +150,7 @@ else
     (
         cd "$SRC/MacPorts-$MACPORTS_VERSION"
         ./configure --prefix="$TC" \
-            CC="/usr/bin/clang -arch x86_64" OBJC="/usr/bin/clang -arch x86_64" \
+            CC="/usr/bin/clang -arch $TOOLCHAIN_ARCH" OBJC="/usr/bin/clang -arch $TOOLCHAIN_ARCH" \
             --with-applications-dir="$TC/Applications" \
             --with-frameworks-dir="$TC/Library/Frameworks" \
             --with-no-root-privileges \
@@ -143,21 +159,29 @@ else
         # MacPorts refuses to run under Rosetta unless build_arch is x86_64,
         # and `make install` runs MacPorts before our settings are added
         # below. So put build_arch in the config file it installs.
-        printf '\nbuild_arch                  x86_64\n' >> doc/macports.conf
+        printf '\nbuild_arch                  %s\n' "$TOOLCHAIN_ARCH" >> doc/macports.conf
         make install
     )
     group_end
     fi
 
-    if [[ "$(lipo -archs "$TC/libexec/macports/bin/tclsh8.6")" != x86_64 ]]; then
-        die "MacPorts' tclsh isn't x86_64; its configure scripts would see an ARM host"
+    if [[ "$(lipo -archs "$TC/libexec/macports/bin/tclsh8.6")" != "$TOOLCHAIN_ARCH" ]]; then
+        die "MacPorts' tclsh isn't $TOOLCHAIN_ARCH; its configure scripts would see another host"
     fi
 
     # --- The SDK the ports are built against ---------------------------------
+    if [[ -z "${PORTS_SDK_URL:-}" ]]; then
+    # None given (arm64: the 10.15 SDK has no arm64): Xcode's own, which
+    # must be the version the definition names.
+    PORTS_SDK="$(xcrun --sdk macosx --show-sdk-path)"
+    [[ "$(xcrun --sdk macosx --show-sdk-version)" == "$PORTS_SDK_VERSION" ]] ||
+        die "Xcode's SDK is $(xcrun --sdk macosx --show-sdk-version); toolchain $ID wants $PORTS_SDK_VERSION"
+    else
     # Kept in the work directory, not $TC: it's Apple's, so it must not end
     # up in the toolchain archive.
     PORTS_SDK="$SRC/sdk/MacOSX$PORTS_SDK_VERSION.sdk"
-    if [[ ! -f "$PORTS_SDK/.complete" ]]; then
+    fi
+    if [[ -n "${PORTS_SDK_URL:-}" && ! -f "$PORTS_SDK/.complete" ]]; then
     group_start "macOS $PORTS_SDK_VERSION SDK for the ports"
     rm -rf "$SRC/sdk"; mkdir -p "$SRC/sdk"
     tar -xjf "$(fetch "$PORTS_SDK_URL" "$PORTS_SDK_SHA256")" -C "$SRC/sdk"
@@ -245,7 +269,7 @@ EOF
 # prebuilt archives for this prefix anyway.
 buildfromsource             always
 macosx_deployment_target    $DEPLOYMENT_TARGET
-build_arch                  x86_64
+build_arch                  $TOOLCHAIN_ARCH
 startupitem_install         no
 # The version of \$PORTS_SDK, which the patch above makes MacPorts use.
 # (Portfiles test this version.)
@@ -297,7 +321,7 @@ EOF
         sed -E 's|^[^:]*/logs/[^/]*/([^/]*)/main.log:|\1: |'; then
         die "configure fell back to /lib/cpp in the ports above (clang -E failed; see config.log)"
     fi
-    # Everything the ports installed is x86_64 only. (Not MacPorts itself,
+    # Everything the ports installed is $TOOLCHAIN_ARCH only. (Not MacPorts itself,
     # whose darwintrace.dylib is universal by design, nor the prebuilt,
     # universal llvm-mingw and MoltenVK, there if this is a resumed build.)
     find "$TC/bin" "$TC/lib" "$TC/libexec" \
@@ -306,11 +330,11 @@ EOF
             -type f \( -perm -u+x -o -name '*.dylib' \) -print |
     while read -r f; do
         a="$(lipo -archs "$f" 2>/dev/null)" || continue
-        [[ "$a" == x86_64 ]] || echo "${f#"$TC/"}: $a"
-    done > "$SRC/not-x86_64.txt"
-    if [[ -s "$SRC/not-x86_64.txt" ]]; then
-        head -20 "$SRC/not-x86_64.txt"
-        die "some port files aren't x86_64 only (above)"
+        [[ "$a" == "$TOOLCHAIN_ARCH" ]] || echo "${f#"$TC/"}: $a"
+    done > "$SRC/not-$TOOLCHAIN_ARCH.txt"
+    if [[ -s "$SRC/not-$TOOLCHAIN_ARCH.txt" ]]; then
+        head -20 "$SRC/not-$TOOLCHAIN_ARCH.txt"
+        die "some port files aren't $TOOLCHAIN_ARCH only (above)"
     fi
     "$TC/bin/port" -q installed > "$SRC/ports-installed.txt"
     group_end
@@ -353,8 +377,31 @@ EOF
 
     group_start "GStreamer.framework $GSTREAMER_VERSION"
     mkdir -p "$TC/Library/Frameworks"
-    tar -xJf "$(fetch "$GSTREAMER_URL" "$GSTREAMER_SHA256")" -C "$SRC"
-    rm -f "$SRC/GStreamer.framework/.gitignore"
+    if [[ -n "${GSTREAMER_PKG_URL:-}" ]]; then
+        # freedesktop.org's installer packages (runtime and devel, which has
+        # the headers and .pc files configure needs), universal: the
+        # framework from their payloads, thinned to the toolchain's arch.
+        rm -rf "$SRC/gst-pkg" "$SRC/GStreamer.framework"; mkdir -p "$SRC/gst-pkg"
+        pkgutil --expand-full "$(fetch "$GSTREAMER_PKG_URL" "$GSTREAMER_PKG_SHA256")" "$SRC/gst-pkg/runtime"
+        pkgutil --expand-full "$(fetch "$GSTREAMER_DEVEL_PKG_URL" "$GSTREAMER_DEVEL_PKG_SHA256")" "$SRC/gst-pkg/devel"
+        find "$SRC/gst-pkg" -type d -path '*/Payload/Library/Frameworks/GStreamer.framework' -prune -print | sort |
+        while read -r fw; do
+            ditto "$fw" "$SRC/GStreamer.framework"
+        done
+        [[ -f "$SRC/GStreamer.framework/Versions/1.0/lib/pkgconfig/gstreamer-1.0.pc" ]] ||
+            die "the GStreamer packages didn't give a framework with gstreamer-1.0.pc"
+        find "$SRC/GStreamer.framework" -type f | while read -r f; do
+            a="$(lipo -archs "$f" 2>/dev/null)" || continue
+            case " $a " in
+                *" $TOOLCHAIN_ARCH "*) [[ "$a" == "$TOOLCHAIN_ARCH" ]] || lipo -thin "$TOOLCHAIN_ARCH" "$f" -output "$f" ;;
+                *) die "GStreamer.framework: ${f#"$SRC/"} has no $TOOLCHAIN_ARCH ($a)" ;;
+            esac
+        done
+        rm -rf "$SRC/gst-pkg"
+    else
+        tar -xJf "$(fetch "$GSTREAMER_URL" "$GSTREAMER_SHA256")" -C "$SRC"
+        rm -f "$SRC/GStreamer.framework/.gitignore"
+    fi
     mv "$SRC/GStreamer.framework" "$TC/Library/Frameworks/"
     group_end
 
@@ -362,20 +409,30 @@ EOF
     mkdir -p "$TC/share/wmb"
     {
         echo "toolchain: $ID"
+        # (Only for arm64, so x86_64 toolchains rebuild as they were.)
+        [[ "$TOOLCHAIN_ARCH" == x86_64 ]] || echo "arch: $TOOLCHAIN_ARCH"
         echo "tart_image: $TART_IMAGE"
         echo "xcode: $(xcodebuild -version | tr '\n' ' ')"
         echo "clang: $(/usr/bin/clang --version | head -1)"
         echo "macos: $(sw_vers -productVersion) ($(sw_vers -buildVersion))"
         echo "deployment_target: $DEPLOYMENT_TARGET"
         echo "macports: $MACPORTS_VERSION (patched: always build with Xcode and the ports SDK, see build/toolchain.sh)"
+        if [[ -n "${PORTS_SDK_URL:-}" ]]; then
         echo "ports_sdk: MacOSX$PORTS_SDK_VERSION.sdk $PORTS_SDK_SHA256 $PORTS_SDK_URL (plus libc++ headers from Xcode's SDK)"
+        else
+        echo "ports_sdk: Xcode's MacOSX$PORTS_SDK_VERSION.sdk"
+        fi
         echo "macports_ports_commit: $MACPORTS_PORTS_COMMIT"
         echo "gcenx_ports_commit: $GCENX_PORTS_COMMIT (${GCENX_PORTS_USED[*]})"
         echo "ports_patched: ${MACPORTS_PORT_PATCHES[*]+${MACPORTS_PORT_PATCHES[*]}} (patches/macports/)"
         echo "ports_extra_env: ${MACPORTS_EXTRA_ENV[*]+${MACPORTS_EXTRA_ENV[*]}}"
         echo "llvm_mingw: $LLVM_MINGW_VERSION $LLVM_MINGW_SHA256"
         echo "moltenvk: $MOLTENVK_VERSION $MOLTENVK_SHA256"
+        if [[ -n "${GSTREAMER_PKG_URL:-}" ]]; then
+        echo "gstreamer: $GSTREAMER_VERSION $GSTREAMER_PKG_SHA256 $GSTREAMER_DEVEL_PKG_SHA256 (freedesktop.org packages, thinned to $TOOLCHAIN_ARCH)"
+        else
         echo "gstreamer: $GSTREAMER_VERSION $GSTREAMER_SHA256"
+        fi
         echo "ports:"
         sed 's/^/  /' "$SRC/ports-installed.txt"
     } > "$TC/share/wmb/toolchain.txt"
@@ -384,7 +441,7 @@ EOF
 fi
 
 if [[ $ARCHIVE -eq 1 ]]; then
-    NAME="toolchain-$ID-macos-x86_64"
+    NAME="toolchain-$ID-macos-$TOOLCHAIN_ARCH"
     group_start "Archiving $NAME"
     # The archive unpacks to the toolchain's own fixed path.
     STAGE="$WMB_WORK_DIR/archive-$ID"

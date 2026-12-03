@@ -38,6 +38,22 @@ contains:
 | Mac-side CPU baseline | Core 2 (no SSE4.1) | Penryn (SSE4.1), Xcode clang's default | One compiler for the Mac side. Every Mac that runs macOS 10.15 has SSE4.1, and Rosetta supports it. |
 | Unix-library install names | Bare (`ntdll.so`) | `@rpath/ntdll.so`, as Wine's makefiles set them | Left as built. Wine loads these by full path, so the name isn't used. |
 
+### macos-arm64 builds
+
+Gcenx's builds are x86_64 only, so there's no arm64 recipe of theirs to
+follow. A `macos-arm64` build (from Wine 11.23) uses the x86_64 build's
+recipe with these changes, and nothing else differs:
+
+| What | macos-x86_64 | macos-arm64 | Why |
+| --- | --- | --- | --- |
+| Architectures | `--enable-archs=i386,x86_64 --enable-win64` | `--enable-archs=arm64ec,aarch64,i386` | Wine's arm64 build: ARM64X DLLs in `aarch64-windows`, and i386 for 32-bit programs. |
+| Minimum macOS | 10.15 | 27.0 | WineHQ's ARM64 loader needs macOS 27 (its README); on macOS 26 dyld can't map the shared cache for it. |
+| Loader | `bin/wine`, a plain program | `lib/wine/aarch64-unix/wine.app`, signed with this project's Developer ID and provisioning profile | Wine 11.23 wraps the loader in a bundle with the `cross-architecture-support` entitlement, which macOS only grants with a profile. |
+| Gecko | x86 and x86_64 | None | Wine's appwiz has no Gecko for aarch64. |
+| Mono | WineHQ's x86 package | WineHQ's arm64 package (arm64, x86 and x86_64 runtimes) | The package appwiz asks for on aarch64. |
+| GStreamer | The framework Gcenx's port installs (Sikarugir's build) | freedesktop's official framework, the same version, thinned from universal to arm64 | Sikarugir's framework is x86_64 only. |
+| x86 programs | Run under Rosetta 2 | Don't run in the `wine` flavour | WineHQ ships no x86 emulator for macOS; plain `wine` stays WineHQ's. |
+
 ## Sikarugir's engines
 
 [Sikarugir](https://github.com/Sikarugir-App)'s Wine engines are built for

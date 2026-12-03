@@ -60,6 +60,41 @@ notary_auth() {
         --keychain "${WMB_NOTARY_KEYCHAIN:-$HOME/Library/Keychains/login.keychain-db}"
 }
 
+# check_loader_signing: an arm64 build that isn't Developer ID signed
+# (quick, VM, local) signs only its loader, wine.app, with
+# WMB_LOADER_IDENTITY (sign.sh), since macOS won't launch it ad hoc. Check
+# now that codesign can use that identity; without one, warn that the build
+# won't run. A VM has no keychain: its wine.app stays ad hoc, and the host
+# signs a copy to test it.
+# check_cert_expiry <identity>: fail if the identity's certificate has
+# expired, warn in its last 60 days. (A renewed certificate also needs a new
+# build/wine-arm64.provisionprofile: the profile names the certificate.)
+check_cert_expiry() {
+    local pem end
+    pem="$(security find-certificate -c "$1" -p 2>/dev/null)" || return 0   # codesign says why
+    end="$(/usr/bin/openssl x509 -enddate -noout <<<"$pem" | sed 's/^notAfter=//')"
+    /usr/bin/openssl x509 -checkend 0 -noout <<<"$pem" >/dev/null ||
+        die "the certificate of $1 expired $end"
+    /usr/bin/openssl x509 -checkend $((60 * 86400)) -noout <<<"$pem" >/dev/null ||
+        warn "the certificate of $1 expires $end; renew it, and make a new build/wine-arm64.provisionprofile for it"
+}
+
+check_loader_signing() {
+    local t
+    [[ ${WMB_ARCH:-x86_64} == arm64 && "$(sign_identity)" == - ]] || return 0
+    if [[ ${WMB_LANE:-} == tart || -z ${WMB_LOADER_IDENTITY:-} ]]; then
+        [[ ${WMB_LANE:-} == tart ]] ||
+            warn "WMB_LOADER_IDENTITY isn't set: this arm64 build's wine.app will be ad hoc, and macOS won't launch it"
+        return 0
+    fi
+    check_cert_expiry "$WMB_LOADER_IDENTITY"
+    t="$(mktemp -d)"
+    cp /usr/bin/true "$t/probe"
+    codesign --force --sign "$WMB_LOADER_IDENTITY" "$t/probe" > "$t/out" 2>&1 ||
+        { cat "$t/out" >&2; rm -rf "$t"; die "can't sign with WMB_LOADER_IDENTITY ($WMB_LOADER_IDENTITY); is the login keychain unlocked? from SSH it isn't"; }
+    rm -rf "$t"
+}
+
 # check_signing: with a Developer ID, fail now rather than after the
 # compile when the identity, the timestamp server or the notary credentials
 # can't be used: from SSH, for one, the login keychain is locked.
@@ -68,6 +103,7 @@ check_signing() {
     id="$(sign_identity)"
     [[ $id != - ]] || return 0
     [[ -n "$(sign_team)" ]] || die "WMB_SIGN_IDENTITY ($id) names no team ID"
+    check_cert_expiry "$id"
     t="$(mktemp -d)"
     cp /usr/bin/true "$t/probe"
     codesign --force --sign "$id" --options runtime --timestamp "$t/probe" > "$t/out" 2>&1 ||
@@ -202,26 +238,65 @@ load_build_inputs() {
     PATCHES=()
     while IFS= read -r p; do [[ -n "$p" ]] && PATCHES+=("$p"); done <<< "$list"
     : "${TOOLCHAIN:?inputs file must set TOOLCHAIN}"
+    # The platform: macos-$WMB_ARCH. x86_64 unless WMB_ARCH says arm64.
+    # WINE_ARCH is the name Wine's own folders use (lib/wine/aarch64-unix).
+    WMB_ARCH="${WMB_ARCH:-x86_64}"
+    case "$WMB_ARCH" in
+        x86_64) WINE_ARCH=x86_64 ;;
+        arm64) WINE_ARCH=aarch64 ;;
+        *) die "WMB_ARCH='$WMB_ARCH' isn't x86_64 or arm64" ;;
+    esac
+    local platforms
+    platforms="$(flavour_platforms "$version")"
+    [[ " $platforms " == *" $WMB_ARCH "* ]] ||
+        die "$flavour $version isn't built for $WMB_ARCH (PLATFORMS_${version//[.-]/_} in $f: $platforms)"
+    export WMB_ARCH
+    # arm64 builds use the inputs file's arm64 toolchain.
+    if [[ "$WMB_ARCH" == arm64 ]]; then
+        : "${TOOLCHAIN_ARM64:?inputs/$PATCH_BASE/$version.sh has no TOOLCHAIN_ARM64 for arm64 builds}"
+        TOOLCHAIN="$TOOLCHAIN_ARM64"
+    fi
     # The build number isn't an input: CI assigns the next unused one for
     # this flavour and version (build.yml) and passes it in. Local builds
     # are build0, a number never published.
     BUILD_NUMBER="${WMB_BUILD_NUMBER:-0}"
     [[ "$BUILD_NUMBER" =~ ^(0|[1-9][0-9]*)$ ]] || die "WMB_BUILD_NUMBER='$BUILD_NUMBER' isn't a number"
     BUILD_NAME="$(build_name "$flavour" "$version" "$BUILD_NUMBER")"
-    BUILD_ID="$BUILD_NAME-macos-x86_64"
+    BUILD_ID="$BUILD_NAME-macos-$WMB_ARCH"
     # The source is compiled at a path without the build number
     # (wine-macfixes-11.22), so every build of a version runs the compiler
     # with the same arguments: ccache can hit across build numbers, and a
-    # hit is the object a fresh compile makes.
+    # hit is the object a fresh compile makes. arm64 adds its arch
+    # (wine-macfixes-11.23-arm64); x86_64 keeps the name in its debug info.
     SRC_NAME="${BUILD_NAME%-build"$BUILD_NUMBER"}"
+    [[ "$WMB_ARCH" == x86_64 ]] || SRC_NAME+="-$WMB_ARCH"
     BUILD_SRC="$WMB_WORK_DIR/src/$SRC_NAME"
     # A quick build (`wmb quick`) is named for when it was made
     # (wine-macfixes-11.22-quick20261117T0530), never with a build number.
     if [[ -n "${WMB_QUICK:-}" ]]; then
         [[ "$WMB_QUICK" =~ ^[0-9A-Za-z]+$ ]] || die "WMB_QUICK='$WMB_QUICK' isn't a plain label"
-        BUILD_NAME="$SRC_NAME-quick$WMB_QUICK"
-        BUILD_ID="$BUILD_NAME-macos-x86_64"
+        BUILD_NAME="${BUILD_NAME%-build"$BUILD_NUMBER"}-quick$WMB_QUICK"
+        BUILD_ID="$BUILD_NAME-macos-$WMB_ARCH"
     fi
+}
+
+# flavour_platforms <version>: the arches (x86_64, arm64) the flavour file
+# already sourced builds at this version, space-separated:
+# PLATFORMS_<version, . and - as _>=(...), x86_64 alone if it doesn't say.
+# (eval: bash 3.2 has no namerefs.)
+flavour_platforms() {
+    local pvar="PLATFORMS_${1//[.-]/_}" platforms=""
+    eval "if [[ -n \${$pvar+x} ]]; then platforms=\"\${$pvar[*]}\"; fi"
+    echo "${platforms:-x86_64}"
+}
+
+# build_platforms <flavour> <version>: the same, from the flavour's name.
+build_platforms() {
+    (
+        # shellcheck source=/dev/null
+        source "$WMB_ROOT/flavours/$1.sh" || exit 1
+        flavour_platforms "$2"
+    )
 }
 
 # wine-11.21-build1, wine-staging-11.21-build1: flavour (none for plain
@@ -234,6 +309,9 @@ build_name() {
         echo "wine-$flavour-$version-build$number"
     fi
 }
+
+# A macOS version as a comparable number: 10.15 -> 1015, 27.0 -> 2700.
+ver_num() { awk -F. '{ printf "%d%02d\n", $1, $2 }' <<<"$1"; }
 
 load_toolchain() {
     local id="$1"

@@ -50,8 +50,8 @@ json="$out_dir/$BUILD_ID.notary.json"
 rm -f "$json"
 
 group_start "Notarize"
-# Only the code: the Mach-O files outside GStreamer.framework, and the
-# framework whole (its seal covers its files). The rest (Windows DLLs,
+# Only the code: the Mach-O files outside GStreamer.framework and arm64's
+# wine.app, and those two whole (their seals cover their files). The rest (Windows DLLs,
 # Gecko, Mono) is half a gigabyte Apple doesn't look at.
 S="$tmp/stage/$BUILD_ID"
 mkdir -p "$S/lib"
@@ -64,8 +64,13 @@ while read -r -d '' f; do
             cp -c "$f" "$S/$rel"
             n=$((n + 1)) ;;
     esac
-done < <(find "$T/bin" "$T/lib" -path "$T/lib/GStreamer.framework" -prune -o -type f -print0)
+done < <(find "$T/bin" "$T/lib" -path "$T/lib/GStreamer.framework" -prune -o -path "$T/lib/wine/*-unix/wine.app" -prune -o -type f -print0)
 [[ ! -d $T/lib/GStreamer.framework ]] || cp -cR "$T/lib/GStreamer.framework" "$S/lib/"
+for app in "$T"/lib/wine/*-unix/wine.app; do
+    [[ -d $app ]] || continue
+    mkdir -p "$S/$(dirname "${app#"$T/"}")"
+    cp -cR "$app" "$S/${app#"$T/"}"
+done
 ditto -c -k --keepParent "$S" "$tmp/$BUILD_ID.zip"
 log "$n files and GStreamer.framework, $(( $(stat -f %z "$tmp/$BUILD_ID.zip") / 1000000 )) MB zipped"
 

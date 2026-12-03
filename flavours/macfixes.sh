@@ -12,3 +12,6 @@ FLAVOUR_DESCRIPTION="WineHQ's release with fixes for macOS, and options that do 
 
 PATCH_SETS=(build packaging version-label essential-fixes backports targeted-fixes improvements options programs)
 VERSIONS=(10.0 11.18 11.19 11.20 11.21 11.22 11.23)
+# x86_64 only until its arm64 build bundles FEX and DXMT, and DXMT works
+# with it (not wine.sh's list).
+PLATFORMS_11_23=(x86_64)

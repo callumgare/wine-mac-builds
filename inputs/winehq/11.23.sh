@@ -5,6 +5,8 @@
 
 WINE_VERSION="11.23"
 TOOLCHAIN="20261115"
+# macos-arm64 builds' toolchain (toolchains/<id>.sh with TOOLCHAIN_ARCH=arm64).
+TOOLCHAIN_ARM64="20261203"
 
 WINE_URL="https://dl.winehq.org/wine/source/11.x/wine-11.23.tar.xz"
 WINE_SHA256="b3eeee8837383b3eefb65e5b95851a2568d1dc54702cb100207dd0082b1a227f"
@@ -23,6 +25,11 @@ GECKO_X86_64_SHA256="fd88fc7e537d058d7a8abf0c1ebc90c574892a466de86706a26d254710a
 MONO_VERSION="11.3.0"
 MONO_URL="https://dl.winehq.org/wine/wine-mono/11.3.0/wine-mono-11.3.0-x86.tar.xz"
 MONO_SHA256="54a1b0111c3fe4b785eae688af94d27e64995707ad648b6fee8000381b80d298"
+# arm64 builds: the arm64 package, which has the x86 and x86_64 runtimes
+# as well (appwiz asks for it on aarch64). No Gecko there: Wine's appwiz
+# has none for aarch64.
+MONO_ARM64_URL="https://dl.winehq.org/wine/wine-mono/11.3.0/wine-mono-11.3.0-arm64.tar.xz"
+MONO_ARM64_SHA256="227cbeef943c71d9bbcbd9d00ea026decbc4ecfb758346f13d2a34a7fd8ecfcf"
 # Their source, for the -sources asset (Gecko is MPL-2.0; Mono includes
 # LGPL parts).
 GECKO_SRC_URL="https://dl.winehq.org/wine/wine-gecko/2.47.4/wine-gecko-2.47.4-src.tar.xz"

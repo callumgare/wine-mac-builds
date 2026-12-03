@@ -74,7 +74,14 @@ never changed once published; a fix is a new build.
 **Build number.** The `buildN` part. It goes up by one for every new build
 of the same flavour and Wine version.
 
-**Platform.** The kind of Mac a build runs on: `macos-x86_64`.
+**Platform.** The kind of Mac a build runs on: `macos-x86_64` (Intel
+code, which Apple silicon Macs run under Rosetta 2) or `macos-arm64`
+(Apple silicon natively; Wine 11.23 or later, macOS 27 or later). The part
+after `macos-` is the build's **arch**, `WMB_ARCH` in the build scripts.
+Wine's own folder names say `aarch64` for arm64 (`lib/wine/aarch64-unix`).
+A flavour says which platforms each Wine version is built for
+(`PLATFORMS_<version>` in `flavours/<name>.sh`; x86_64 alone if it
+doesn't).
 
 **Build ID.** A build name plus a platform:
 `wine-macfixes-11.21-build1-macos-x86_64`. Every file of a build starts
@@ -102,7 +109,10 @@ release file (`<build ID>.build-info.json`).
 point at the latest build of that flavour and Wine version.
 
 **Latest build.** The highest-numbered build of a flavour and Wine version
-that isn't experimental or withdrawn.
+that isn't experimental or withdrawn. Per platform, it's the highest such
+build that has that platform: if build2 was built for x86_64 alone,
+build1 stays the latest arm64 build, and the buildless name's arm64
+downloads point at it.
 
 ## A build's status
 
@@ -116,8 +126,8 @@ removed; every other published build is kept.
 downloadable, and the website says why it was withdrawn. It is never the
 latest build.
 
-**Superseded.** A build with a higher-numbered build of the same flavour
-and Wine version after it.
+**Superseded.** A build ID with a later latest build (above) of its
+platform. A build is superseded once all its build IDs are.
 
 ## How builds are made
 
@@ -127,7 +137,9 @@ build applies comes from its flavour's patch sets.
 
 **Toolchain.** The compilers and libraries a build is made with,
 identified by a date-based ID (`20261115`) and defined in
-`toolchains/<id>.sh`.
+`toolchains/<id>.sh`. Each is for one arch (`TOOLCHAIN_ARCH`); an inputs
+file names the x86_64 one as `TOOLCHAIN` and the arm64 one as
+`TOOLCHAIN_ARM64`.
 
 **Recipe.** This repository at the commit a build was made from.
 
@@ -135,8 +147,10 @@ identified by a date-based ID (`20261115`) and defined in
 file in the build archive) are signed with the project's Developer ID and
 checked by Apple's notary service, which macOS asks before it first runs
 them. Builds that are never released (quick builds, VM builds) are signed
-ad hoc: a signature with no identity behind it. The other archives hold no
-code macOS runs and aren't signed.
+ad hoc: a signature with no identity behind it. The exception is arm64's
+loader, `wine.app`, which macOS won't launch ad hoc: in those builds it
+alone is signed with a Developer ID (`WMB_LOADER_IDENTITY`). The other
+archives hold no code macOS runs and aren't signed.
 
 **Same code.** Two builds whose files are identical apart from their code
 signatures, as `tools/same-code` checks. Rebuilding a release gives the
