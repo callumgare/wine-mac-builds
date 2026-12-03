@@ -273,6 +273,16 @@ projects.
   (vcomp, vcomp90 … vcomp140), and check that the old flags fail.
   Arguments makedep wrote into the Makefile (winegcc's `--cc-cmd`) don't
   change this way.
+- When two builds differ in a component (`tools/same-code`), `cmp -l` the
+  file and map the offsets to sections (`otool -l` for Mach-O,
+  `llvm-objdump -h` for PE) before guessing. Found this way (macfixes
+  11.23 arm64, 2026-12-04): PE files linked in MinGW mode carry the build
+  time in their header and debug directory (`-Wl,-Xlink=-Brepro`); Apple's
+  `metal` records a shader's absolute path in its `.air` whatever the
+  prefix maps say (compile from stdin); and ld gives `objc_msgSend` two GOT
+  slots when code both calls it directly and uses selector stubs, and the
+  stubs don't always pick the same one (`dyld_info -fixups` shows both;
+  `-fno-objc-msgsend-selector-stubs`).
 
 - Before symbolicating an address in one of Wine's own `.so` files from
   someone else's run, get that process's load address (`vmmap <pid>` while
