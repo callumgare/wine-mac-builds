@@ -109,6 +109,22 @@ GSTREAMER_DEVEL_PKG_URL="https://gstreamer.freedesktop.org/data/pkg/osx/1.28.1/g
 GSTREAMER_DEVEL_PKG_SHA256="df167b41559afbcd743276c6b068cba2ada8f5b69eb68095415a7a5a7515e52c"
 GSTREAMER_SRC_BUNDLE_URL="https://gstreamer.freedesktop.org/data/pkg/src/1.28.1/cerbero-1.28.1.tar.gz"
 GSTREAMER_SRC_BUNDLE_SHA256="1825a64c035ca8b769d072160862736cc9650259e01a9137d79bc53fcbc58073"
+# Sub-packages left out: GStreamer's GTK plugin and Python bindings, which
+# Wine doesn't use (Sikarugir's x86_64 framework has neither; it has files
+# from every other sub-package).
+GSTREAMER_PKG_SKIP=(gtk python)
+# The bundle-source leaves out three recipes whose files ship in these
+# packages (frei0r-plugins in effects; libdvdnav and libdvdread in
+# dvd-gpl; all GPL-2.0-or-later), so their source comes from the URL and
+# checksum in cerbero 1.28.1's recipes (the same as the x86_64
+# toolchain's). svt-jpeg-xs, the fourth for Sikarugir's framework, isn't
+# in these packages.
+GSTREAMER_SRC_FREI0R_URL="https://github.com/dyne/frei0r/archive/refs/tags/v2.3.3.tar.gz"
+GSTREAMER_SRC_FREI0R_SHA256="aeeefe3a9b44761b2cf110017d2b1dfa2ceeb873da96d283ba5157380c5d0ce5"
+GSTREAMER_SRC_DVDNAV_URL="https://download.videolan.org/pub/videolan/libdvdnav/6.1.1/libdvdnav-6.1.1.tar.bz2"
+GSTREAMER_SRC_DVDNAV_SHA256="c191a7475947d323ff7680cf92c0fb1be8237701885f37656c64d04e98d18d48"
+GSTREAMER_SRC_DVDREAD_URL="https://www.videolan.org/pub/videolan/libdvdread/6.1.3/libdvdread-6.1.3.tar.bz2"
+GSTREAMER_SRC_DVDREAD_SHA256="ce35454997a208cbe50e91232f0e73fb1ac3471965813a13b8730a8f18a15369"
 
 # Shipped inside DXMT's winemetal.so (macfixes arm64; build/components.sh):
 # LLVM's core libraries at the version DXMT pins (its ci.yml,

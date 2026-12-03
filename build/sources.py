@@ -246,13 +246,23 @@ else:
     gst_files = [{"name": os.path.basename(env["GSTREAMER_URL"]), "sha256": env["GSTREAMER_SHA256"],
                   "upstream": [env["GSTREAMER_URL"]], "note": "the framework as bundled; not kept"}]
     gst_upstream = f"https://github.com/Sikarugir-App/gstreamer/tree/{env['GSTREAMER_VERSION']}"
-gst_src = [(env.get(f"GSTREAMER_SRC_{k}_URL"), env.get(f"GSTREAMER_SRC_{k}_SHA256"))
-           for k in ("BUNDLE", "CERBERO", "MODULES", "FREI0R", "DVDNAV", "DVDREAD", "SVTJPEGXS")]
+if env.get("GSTREAMER_PKG_URL"):
+    # freedesktop.org's packages are built at the release tag, so the
+    # bundle-source is the source of the rest; svt-jpeg-xs isn't in them.
+    gst_keys = ("BUNDLE", "FREI0R", "DVDNAV", "DVDREAD")
+    gst_complete_note = ("Its corresponding source is kept: upstream's cerbero bundle-source for the "
+                         "release the packages were built from, and the recipes the bundle leaves out "
+                         "whose files ship (frei0r-plugins, libdvdnav, libdvdread), from cerbero's "
+                         "recipe URLs.")
+else:
+    gst_keys = ("BUNDLE", "CERBERO", "MODULES", "FREI0R", "DVDNAV", "DVDREAD", "SVTJPEGXS")
+    gst_complete_note = ("Its corresponding source is kept: upstream's cerbero bundle-source for the "
+                         "release, the cerbero and GStreamer commits the framework's share/versions.txt "
+                         "names, and the recipes the bundle leaves out whose files ship (frei0r-plugins, "
+                         "libdvdnav, libdvdread, svt-jpeg-xs), from cerbero's recipe URLs.")
+gst_src = [(env.get(f"GSTREAMER_SRC_{k}_URL"), env.get(f"GSTREAMER_SRC_{k}_SHA256")) for k in gst_keys]
 if all(url and sha for url, sha in gst_src):
-    gst_note = ("Its corresponding source is kept: upstream's cerbero bundle-source for the "
-                "release, the cerbero and GStreamer commits the framework's share/versions.txt "
-                "names, and the recipes the bundle leaves out whose files ship (frei0r-plugins, "
-                "libdvdnav, libdvdread, svt-jpeg-xs), from cerbero's recipe URLs.")
+    gst_note = gst_complete_note
     for url, sha in gst_src:
         # GitHub's tag archives are named after the tag alone (v2.3.3.tar.gz).
         m = re.match(r"https://github\.com/[^/]+/([^/]+)/archive/refs/tags/([^/]+)$", url)

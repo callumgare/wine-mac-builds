@@ -381,13 +381,31 @@ EOF
         # freedesktop.org's installer packages (runtime and devel, which has
         # the headers and .pc files configure needs), universal: the
         # framework from their payloads, thinned to the toolchain's arch.
-        rm -rf "$SRC/gst-pkg" "$SRC/GStreamer.framework"; mkdir -p "$SRC/gst-pkg"
-        pkgutil --expand-full "$(fetch "$GSTREAMER_PKG_URL" "$GSTREAMER_PKG_SHA256")" "$SRC/gst-pkg/runtime"
-        pkgutil --expand-full "$(fetch "$GSTREAMER_DEVEL_PKG_URL" "$GSTREAMER_DEVEL_PKG_SHA256")" "$SRC/gst-pkg/devel"
-        find "$SRC/gst-pkg" -type d -path '*/Payload/Library/Frameworks/GStreamer.framework' -prune -print | sort |
-        while read -r fw; do
-            ditto "$fw" "$SRC/GStreamer.framework"
+        # Each holds sub-packages whose payloads install at places inside
+        # /Library/Frameworks/GStreamer.framework (PackageInfo's
+        # install-location); all but those GSTREAMER_PKG_SKIP names.
+        rm -rf "$SRC/gst-pkg" "$SRC/GStreamer.framework"; mkdir -p "$SRC/gst-pkg" "$SRC/GStreamer.framework"
+        pkg="$(fetch "$GSTREAMER_PKG_URL" "$GSTREAMER_PKG_SHA256")"
+        pkgutil --expand-full "$pkg" "$SRC/gst-pkg/runtime"
+        pkg="$(fetch "$GSTREAMER_DEVEL_PKG_URL" "$GSTREAMER_DEVEL_PKG_SHA256")"
+        pkgutil --expand-full "$pkg" "$SRC/gst-pkg/devel"
+        for sub in "$SRC"/gst-pkg/*/*.pkg; do
+            name="$(basename "$sub")"
+            skip=0
+            for s in ${GSTREAMER_PKG_SKIP[@]+"${GSTREAMER_PKG_SKIP[@]}"}; do
+                case "$name" in gstreamer-1.0-"$s"-*) skip=1 ;; esac
+            done
+            [[ $skip -eq 0 && -d "$sub/Payload" ]] || continue
+            loc="$(sed -n 's/.*install-location="\([^"]*\)".*/\1/p' "$sub/PackageInfo" | head -1)"
+            case "$loc" in
+                /Library/Frameworks/GStreamer.framework*) ;;
+                *) die "GStreamer: $name installs at '$loc', not inside GStreamer.framework" ;;
+            esac
+            rel="${loc#/Library/Frameworks/GStreamer.framework}"; rel="${rel%/}"
+            mkdir -p "$SRC/GStreamer.framework$rel"
+            ditto "$sub/Payload" "$SRC/GStreamer.framework$rel"
         done
+        rm -f "$SRC/GStreamer.framework/.gitignore"
         [[ -f "$SRC/GStreamer.framework/Versions/1.0/lib/pkgconfig/gstreamer-1.0.pc" ]] ||
             die "the GStreamer packages didn't give a framework with gstreamer-1.0.pc"
         find "$SRC/GStreamer.framework" -type f | while read -r f; do
