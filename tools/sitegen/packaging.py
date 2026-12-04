@@ -49,7 +49,11 @@ TREE = [
     ("lib/", "Bundled libraries, GStreamer and Wine's own modules. Load paths point inside the folder, so it runs from anywhere.", [
         ("GStreamer.framework/", "GStreamer. Wine uses only this bundled copy."),
         ("*.dylib", "The libraries Wine loads, built from source for the build's minimum macOS: FreeType, GnuTLS, SDL2, MoltenVK, the Vulkan loader and others."),
-        ("wine/", "Wine's own modules, one folder per architecture: i386-windows, x86_64-windows and x86_64-unix (the macOS side).")]),
+        ("wine/", "Wine's own modules, one folder per architecture: i386-windows, x86_64-windows and x86_64-unix (the macOS side). "
+                  "In arm64 builds: i386-windows, aarch64-windows (ARM64X modules, for arm64 and x86_64 programs alike) and "
+                  "aarch64-unix, whose `wine.app` is the loader, signed with the project's Developer ID."),
+        ("dxmt/", "arm64 `macfixes` builds only: DXMT, a Direct3D 10 and 11 implementation on Metal. Used only when a launcher "
+                  "sets `WINEDLLPATH_DXMT` to this folder; otherwise Wine's own wined3d draws.")]),
     ("share/", "Data files.", [
         ("wine/", "Wine's data, fonts and code page tables, plus Gecko and Mono already extracted."),
         ("vulkan/icd.d/", "MoltenVK's driver manifest. The bundled Vulkan loader is pointed here unless `VK_DRIVER_FILES` is set.")]),
@@ -103,6 +107,9 @@ def render(site, d):
     mins = sorted({b["primary"]["minimum_macos"] for b in d.builds.values() if b["primary"]["minimum_macos"]},
                   key=lambda x: [int(n) for n in x.split(".")])
     minimum = mins[0] if mins else "10.15"
+    arm_mins = sorted({e["minimum_macos"] for b in d.builds.values() for p, e in b["platforms"].items()
+                       if p == "macos-arm64" and e.get("minimum_macos")}, key=lambda x: [int(n) for n in x.split(".")])
+    arm_minimum = arm_mins[0] if arm_mins else None
     hero = el("div", el("div", el("h1", "Packaging"), paragraphs(c.get("body"), class_="lede"), class_="hero"),
               class_="wrap")
 
@@ -112,7 +119,8 @@ def render(site, d):
 
     contents = [
         ("Wine, both architectures", ["i386 and x86_64 Windows sides (", el("code", "--enable-archs"),
-                                      "), so 32-bit Windows programs run without 32-bit macOS libraries."]),
+                                      "), so 32-bit Windows programs run without 32-bit macOS libraries."
+                                      + (" arm64 builds have i386 and ARM64X (arm64 and ARM64EC) sides." if arm_minimum else "")]),
         ("Gecko and Mono", [f"{ver('wine-gecko', 'Wine Gecko')} and Wine Mono (the version each Wine release asks "
                             "for" + (f"; {v['wine-mono']} in the newest build" if v.get("wine-mono") else "")
                             + "), already extracted into ", el("code", "share/wine/"), "."]),
@@ -121,7 +129,12 @@ def render(site, d):
         ("GStreamer", [f"{ver('GStreamer.framework', 'GStreamer')}, for media playback."]),
         ("Libraries", [f"About 20 libraries built from source with MacPorts for macOS {minimum}: FreeType, "
                        "GnuTLS, SDL2, libpng, zstd and others. Only libraries Wine actually loads."]),
-        ("Platform", [f"macOS x86_64, minimum {minimum}. Runs on Apple silicon under Rosetta 2. Its programs and "
+        ("Platform", [f"macOS x86_64, minimum {minimum}. Runs on Apple silicon under Rosetta 2. ",
+                      *([f"From Wine 11.23 also macOS arm64, minimum {arm_minimum}: Apple silicon natively. Plain ",
+                         el("code", "wine"), " arm64 builds run arm64 Windows programs only (WineHQ ships no x86 "
+                         "emulator for macOS); ", el("code", "macfixes"), " arm64 builds bundle FEX, which runs x86 "
+                         "and x86_64 programs. "] if arm_minimum else []),
+                      "Its programs and "
                       "libraries are signed with the project's Developer ID and notarized by Apple. Nothing is stapled (a "
                       "tarball can't carry a ticket), so macOS checks with Apple online the first time it runs "
                       "each file."]),

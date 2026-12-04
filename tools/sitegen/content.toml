@@ -132,6 +132,16 @@ staging = "No"
 cx = "Yes"
 
 [[comparison]]
+label = "x86 programs on arm64"
+wine = "Don't run: WineHQ ships no x86 emulator for macOS"
+macfixes = "Run under FEX, which the build bundles"
+
+[[comparison]]
+label = "Direct3D 10 and 11 on arm64"
+wine = "wined3d"
+macfixes = "wined3d, or the bundled DXMT when a launcher sets `WINEDLLPATH_DXMT=<build>/lib/dxmt`"
+
+[[comparison]]
 label = "Versioned by"
 after = "Source"
 wine = "Wine version"

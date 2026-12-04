@@ -17,6 +17,14 @@ files themselves are this repository's
 > build; others follow once they're checked. Published builds are permanent
 > (see Goals); unpublished drafts are not.
 
+Each build is for x86_64 (`macos-x86_64`, macOS 10.15 or later; Apple
+silicon runs it under Rosetta 2). From Wine 11.23 there's also an arm64
+build (`macos-arm64`, macOS 27 or later). Plain `wine` arm64 builds run
+arm64 Windows programs only, since WineHQ ships no x86 emulator for macOS.
+`macfixes` arm64 builds bundle [FEX](https://github.com/FEX-Emu/FEX) for
+x86 and x86_64 programs, and [DXMT](https://github.com/3Shain/dxmt), which
+a launcher turns on by setting `WINEDLLPATH_DXMT=<build>/lib/dxmt`.
+
 Builds are signed with the project's Developer ID and notarized. macOS
 keeps privacy answers (microphone and the like) by each program's code
 signing identifier, which stays the same from build to build. From Wine
