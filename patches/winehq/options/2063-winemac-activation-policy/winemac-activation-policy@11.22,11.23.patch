@@ -50,10 +50,9 @@ Uncertain: not tested with a game run as accessory. In Second Chance's
  reaching one that does wasn't tested. The regression test covers the
  activation policy only, not the topmost level or FullScreenNone.
 Expects before it: winemac-cocoa-start-wait (context)
-Status: 11.22: 2026-11-20: in 11.22-build0 (a local host build on meeka;
- suite 51 passed, 2 skipped, 0 failed). Second Chance's installer wizards,
- run as accessory beside fullscreen games, came in front of a game 0 times
- in 10, against 3 on 11.22-build15; every wizard still finished.
+Status: 11.22: 2026-11-20: Second Chance's installer wizards, run as accessory
+ beside fullscreen games, came in front of a game 0 times in 10, against 3 on
+ 11.22-build15; every wizard still finished.
 
 diff --git a/dlls/winemac.drv/cocoa_app.m b/dlls/winemac.drv/cocoa_app.m
 --- a/dlls/winemac.drv/cocoa_app.m

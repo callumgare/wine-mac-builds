@@ -46,7 +46,7 @@ Risk: loads DLLs from the folders the variables name, ahead of Wine's own;
  whoever sets the environment chooses them
 Related: wine-inf-d3dmetal-placeholder-dlls, winemetal-stub; files in the
  prefix that let DLLs of those names on these paths load
-Status: 10.0: 2026-11-26: header only. In build0
+Status: 10.0: 2026-11-26: header only
 
 diff --git a/dlls/ntdll/unix/loader.c b/dlls/ntdll/unix/loader.c
 index 9442a15..c83d0fd 100644

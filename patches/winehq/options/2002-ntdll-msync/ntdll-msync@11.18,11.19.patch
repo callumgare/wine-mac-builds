@@ -71,7 +71,7 @@ Related: kernel32-tests-sync; its kernel32 sync tests exercise msync
 Status: 11.19: 2026-11-28: ported from the 11.20 copy (context, and '-#define
  SERVER_PROTOCOL_VERSION 964' -> '-#define SERVER_PROTOCOL_VERSION 962';
  '+#define SERVER_PROTOCOL_VERSION 965' -> '+#define SERVER_PROTOCOL_VERSION
- 963'); hunks land in the same functions; not built yet
+ 963'); hunks land in the same functions
 
 diff --git a/dlls/ntdll/Makefile.in b/dlls/ntdll/Makefile.in
 --- a/dlls/ntdll/Makefile.in

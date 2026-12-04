@@ -85,20 +85,16 @@ Expects before it: winemac-centre-fullscreen-gdi,
 Related: winemac-clip-follows-window, winemac-cocoa-start-wait; cursor
  clips go through macdrv_clip_cursor, which host mode hooks, and host mode
  still waits for Cocoa to start
-Status: 11.23: 2026-12-03: in wine-macfixes-11.23-build1. Second Chance on
- quick20261202T082715 (same code), host mode, meeka: integration 85 of 87
- (both failures also on 11.22); pointer and focus checks in 7 games all
- passed apart from Iji's N5 and Old Clock's X1, which fail the same way on
- 11.22
- 11.22: 2026-11-28: QUERY_RESIZE_SIZE added; quick20261128T010948
- (meeka, M1 Max, macOS 26.7.2): wmh-testhost's bottom-right question was
- answered from WM_SIZING; with winemac-resize-size-unlocked, Old Clock in
- Second Chance's host kept 640x480; other edges not run.
- 11.22: 2026-11-28: build2 (host build, meeka): smoke passed; regression
- suite 64 passed, 3 skipped (two screen tests, desktop-wait), 0 failed.
- 11.22: 2026-11-26: quick builds 20261126T002454 and T025644 (same Mac),
- with the review fixes: smoke and the regression suite passed; a GL program
- recreating its context drew every frame right (stale FBO not reproduced).
+Status: 11.23: 2026-12-03: Second Chance on quick20261202T082715 (same code as
+ build1), host mode, meeka: integration 85 of 87 (both failures also on
+ 11.22); pointer and focus checks in 7 games all passed apart from Iji's N5
+ and Old Clock's X1, which fail the same way on 11.22
+ 11.22: 2026-11-28: QUERY_RESIZE_SIZE added; quick20261128T010948 (meeka, M1
+ Max, macOS 26.7.2): wmh-testhost's bottom-right question was answered from
+ WM_SIZING; with winemac-resize-size-unlocked, Old Clock in Second Chance's
+ host kept 640x480; other edges not run.
+ 11.22: 2026-11-26: with the review fixes, a GL program recreating its context
+ drew every frame right (stale FBO not reproduced).
  11.22: 2026-11-22: host8: Second Chance's integration tests passed hosted.
 
 diff --git a/dlls/winemac.drv/Makefile.in b/dlls/winemac.drv/Makefile.in

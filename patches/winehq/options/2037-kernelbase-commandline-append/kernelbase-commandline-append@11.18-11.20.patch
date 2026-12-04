@@ -44,7 +44,7 @@ Expects before it: kernelbase-replace-launchers (context),
 Related: ntdll-cef-command-line-args; Epic Games Launcher's and Ubisoft
  Connect's CEF take switches from the command line only with it
 Status: 11.20: 2026-11-28: ported from the 11.21 copy (context only); hunks
- land in the same functions; not built yet
+ land in the same functions
 
 diff --git a/dlls/kernelbase/process.c b/dlls/kernelbase/process.c
 index 27b97f3..6659fc3 100644

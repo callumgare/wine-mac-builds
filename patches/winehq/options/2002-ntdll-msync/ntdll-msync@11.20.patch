@@ -69,8 +69,7 @@ Uncertain: the mutex fixes are written from the review's measurements and
  wineserver waits isn't measured.
 Related: kernel32-tests-sync; its kernel32 sync tests exercise msync
 Status: 11.20: 2026-11-28: ported from the 11.21 copy (context, and
- SERVER_PROTOCOL_VERSION 964 -> 965); hunks land in the same functions; not
- built yet
+ SERVER_PROTOCOL_VERSION 964 -> 965); hunks land in the same functions
 
 diff --git a/dlls/ntdll/Makefile.in b/dlls/ntdll/Makefile.in
 --- a/dlls/ntdll/Makefile.in

@@ -28,10 +28,6 @@ Enable: by WINEDLLPATH_DXMT (ntdll-renderer-dll-paths) supplying DXMT's nvapi64.
 Related: ntdll-renderer-dll-paths, winemetal-stub
 Status: 11.21, 11.22: 2026-11-26: atidxx64.dll dropped (D3DMetal can't run on
  11.x)
- 11.21: 2026-11-26: quick builds 20261126T005336 and T023339 (macOS 26.7.2,
- M1 Max): smoke and the regression suite passed
- 11.22: 2026-11-26: quick builds 20261126T002454 and T025644 (macOS 26.7.2,
- M1 Max): smoke and the regression suite passed
  11.22: 2026-11-26: DXMT v0.74 through WINEDLLPATH_DXMT on quick T025644, in a
  Screen Slots login (macOS 26.7.2, M1 Max): a Direct3D 11 program loaded
  DXMT's d3d11.dll from system32, got the M1 Max at feature level 11_0, and
