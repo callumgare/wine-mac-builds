@@ -6,6 +6,7 @@
  * Env: CX_FWD_COMPAT_GL_CTX=1
  * Wrapper: needs-opengl
  * Guards: winemac-fwd-compat-gl-context
+ * Versions: 10.* 11.? 11.1[013-9] 11.[2-9]? 1[2-9].* [2-9]?.*
  *
  * macOS only offers forward-compatible OpenGL 3.2+ core contexts. Programs
  * written for Windows ask for 3.2-4.1 core without that flag, and Wine
@@ -15,6 +16,11 @@
  *
  * Passes when a 3.2 core context without the forward-compatible flag can be
  * created and made current. The window is never shown.
+ *
+ * Not 11.12: its win32u shares every context with an internal compatibility
+ * context, and macOS can't share a core context with one (CGLCreateContext:
+ * invalid share context), so no 3.2+ core context can be made at all. Wine
+ * 11.13 drops the share instead.
  */
 
 #include <windows.h>

@@ -5,6 +5,7 @@
  * Libs: -mwindows -lopengl32 -lgdi32 -luser32
  * Wrapper: needs-opengl
  * Guards: winemac-bc7-texture-decode
+ * Versions: 10.* 11.? 11.1[013-9] 11.[2-9]? 1[2-9].* [2-9]?.*
  *
  * macOS's OpenGL has no BC7 (BPTC) textures. Tomb Raider I-III Remastered
  * uploads its textures as BC7 2D arrays with glCompressedTexImage3D; without
@@ -27,6 +28,11 @@
  * heap does (checked natively: 16 of 32 and 8 of 36 pixels wrong).
  * Passes when every pixel read back is the colour uploaded for it. The
  * window is never shown.
+ *
+ * Not 11.12: its win32u shares every context with an internal compatibility
+ * context, and macOS can't share a core context with one (CGLCreateContext:
+ * invalid share context), so no 3.2+ core context can be made at all. Wine
+ * 11.13 drops the share instead.
  */
 
 #include <windows.h>
