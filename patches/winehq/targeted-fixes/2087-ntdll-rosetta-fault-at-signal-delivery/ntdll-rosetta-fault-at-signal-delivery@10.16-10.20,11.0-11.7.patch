@@ -1,0 +1,104 @@
+SPDX-License-Identifier: LGPL-2.1-or-later
+Summary: Rosetta 2: retry a fault delivered on top of another signal's frame, instead of killing the thread
+Category: cpu
+Kind: workaround
+Origin: wine-mac-builds
+  Version: 11.8
+  Changes: before 11.8 the signal handlers take no thread_data, so
+    is_inside_signal_stack() and leave_handler() are called without it
+Upstream: candidate (not drafted)
+Why: Under Rosetta 2, when an asynchronous signal (SIGUSR1: a suspend,
+ a GetThreadContext from another thread, or a system APC) arrives as an
+ instruction faults, Rosetta sets up the frame for the asynchronous signal
+ first and then delivers the fault (SIGSEGV, with the right si_addr) with
+ that frame as its context: rip at the entry of libsystem_platform's
+ _sigtramp, rsp at the top of the signal stack, rdx 30 (SIGUSR1) and r8
+ the first signal's ucontext, whose rip is the faulting instruction.
+ segv_handler took that for a fault on the signal stack, and
+ virtual_setup_exception killed the thread ("nested exception on signal
+ stack addr <_sigtramp> stack <top of signal stack - 16>"), with no
+ exception handler, crash handler or message. Now segv_handler returns at
+ once for a fault whose context is _sigtramp's entry on the signal stack
+ and whose address isn't on the signal stack: _sigtramp then runs the
+ first signal's handler, which returns to the faulting instruction, and it
+ faults again with its own context. A real fault at _sigtramp's entry
+ would be its frame set-up writing to the signal stack, which is left to
+ the old path. The address is looked up once with dlsym.
+ tests/regress/veh-null-storm takes handled null reads in a loop while
+ another thread suspends it: without the patch the thread died within a
+ second, 5 of 5 runs (11.23 quick build, macOS 27.2, M1 Max); with it 3 of
+ 3 runs of 30 s passed, the retry taken 107-152 times a run, and every
+ fault reached the program's handler once.
+Programs: Key Fairy (Unity 2021.3, Mono, DXMT): while a game controller is
+ connected it throws a NullReferenceException a frame (a null read Mono
+ turns into one in its vectored handler, a few hundred a second); with
+ Mono's garbage collector suspending the main thread, Wine killed it
+ within minutes and the game stopped drawing (Second Chance, macOS 27.2
+ and 26.1)
+Seen on: macOS 27.2 (M1 Max): tests/regress/veh-null-storm and the
+ instrumented segv_handler's view of the fault (2026-12-04); Key Fairy on
+ macOS 27.2 and 26.1 (M3)
+Uncertain: whether other asynchronous signals (SIGALRM, SIGIO) or other
+ faults (SIGBUS, SIGILL, SIGTRAP through trap_handler) meet the same race;
+ only SIGUSR1 with SIGSEGV was seen. Not seen on Intel, where the kernel
+ reports a fault with the faulting instruction's context.
+Status: 11.23: 2026-12-04: swapped into an 11.23 quick build:
+ veh-null-storm 3 of 3 passed (0 of 5 without)
+ 11.23: 2026-12-04: Key Fairy (Unity, Mono, DXMT) with a DS4 on USB, meeka's
+ console, macOS 27.2: 4 of 4 runs of 240 s survived with no err: lines;
+ build1 without it died after 23 s (nested exception on signal stack).
+
+diff --git a/dlls/ntdll/unix/signal_x86_64.c b/dlls/ntdll/unix/signal_x86_64.c
+index 64abfaa..5f12809 100644
+--- a/dlls/ntdll/unix/signal_x86_64.c
++++ b/dlls/ntdll/unix/signal_x86_64.c
+@@ -98,6 +98,12 @@ static BOOL is_rosetta2;
+ static BOOL sequoia_or_later = FALSE;
+ #endif
+ 
++#ifdef __APPLE__
++#include <dlfcn.h>
++/* libsystem_platform's _sigtramp: where each signal handler is entered */
++static void *sigtramp_entry;
++#endif
++
+ static USHORT cs32_sel;  /* selector for %cs in 32-bit mode */
+ static USHORT cs64_sel;  /* selector for %cs in 64-bit mode */
+ static USHORT ds64_sel;  /* selector for %ds/%es/%ss in 64-bit mode */
+@@ -2585,6 +2591,25 @@ static void segv_handler( int signal, siginfo_t *siginfo, void *sigcontext )
+     EXCEPTION_RECORD rec = { 0 };
+     struct xcontext context;
+ 
++#ifdef __APPLE__
++    /* Under Rosetta, an asynchronous signal (SIGUSR1 for a suspend or an APC)
++     * can arrive as an instruction faults: Rosetta sets up the frame for the
++     * first signal and then delivers the fault with that frame as its context,
++     * at the entry of _sigtramp on the signal stack, not at the faulting
++     * instruction (which is in the frame's own ucontext). Return: the first
++     * signal's handler runs, returns to the instruction, and it faults again
++     * with the right context. A real fault there would be on the signal stack
++     * itself. */
++    if (sigtramp_entry && RIP_sig(ucontext) == (ULONG_PTR)sigtramp_entry &&
++        is_inside_signal_stack( (void *)RSP_sig(ucontext) ) &&
++        !is_inside_signal_stack( siginfo->si_addr ))
++    {
++        WARN_(seh)( "fault at signal delivery (signal %d, addr %p), retrying\n", signal, siginfo->si_addr );
++        leave_handler( ucontext );
++        return;
++    }
++#endif
++
+     rec.ExceptionAddress = (void *)RIP_sig(ucontext);
+     save_context( &context, ucontext );
+ 
+@@ -3240,6 +3265,10 @@ void signal_init_process(void)
+         sequoia_or_later = TRUE;
+ #endif
+ 
++#ifdef __APPLE__
++    sigtramp_entry = dlsym( RTLD_DEFAULT, "_sigtramp" );
++#endif
++
+     sig_act.sa_mask = server_block_set;
+     sig_act.sa_flags = SA_SIGINFO | SA_RESTART | SA_ONSTACK;
+ 

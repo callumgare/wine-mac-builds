@@ -1,7 +1,6 @@
 /* SPDX-License-Identifier: LGPL-2.1-or-later
  *
  * Arch: x86_64
- * Versions: 11.23
  * Timeout: 120
  * Guards: ntdll-rosetta-fault-at-signal-delivery
  * Fails without on: wine-macfixes-11.23 quick build (view_layer test), macOS 27.2, M1 Max, 2026-12-04
