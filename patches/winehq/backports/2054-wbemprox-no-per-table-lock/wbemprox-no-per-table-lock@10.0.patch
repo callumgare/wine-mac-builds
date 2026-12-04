@@ -25,9 +25,8 @@ Why: Wine 10.0's wbemprox holds a per-table critical section from a query
 Programs: Big Fish trial games (White Wolf, Waverly Academy, Deadly Device):
  WMI queries hang on wbemprox's table lock (60-second timeouts) on 10.0;
  Adobe Photoshop CS6's installer (WineHQ bug 56859)
-Status: 10.0: 2026-11-16: built in macfixes-10.0-build5; no table.cs
- timeouts in 10 Big Fish trial launches (White Wolf, Waverly Academy,
- Deadly Device), all passing
+Status: 10.0: 2026-11-16: no table.cs timeouts in 10 Big Fish trial launches
+ (White Wolf, Waverly Academy, Deadly Device), all passing
 
 diff --git a/dlls/wbemprox/builtin.c b/dlls/wbemprox/builtin.c
 index a3f0d9afcce..2e3c3ce041e 100644

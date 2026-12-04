@@ -34,9 +34,9 @@ Build-env: WINE_VERSION_LABEL
 No test: not behaviour; the smoke test checks the version string
 Status: 11.21: 2026-11-25: label made a build variable and the warning
  dropped; checked by generating dlls/ntdll/unix/version.c from the patched
- configure's rule with and without WINE_VERSION_LABEL; not yet in a build.
- 11.22: 2026-11-25: as 11.21; the quick build quick20261125T052251 (not
- for release) prints "wine-11.22 (macfixes)" for wine --version.
+ configure's rule with and without WINE_VERSION_LABEL.
+ 11.22: 2026-11-25: as 11.21; the quick build quick20261125T052251 (not for
+ release) prints "wine-11.22 (macfixes)" for wine --version.
 
 diff --git a/configure b/configure
 index e5f72d7..dee0e8d 100755

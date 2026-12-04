@@ -41,10 +41,8 @@ Related: winemac-gl-update-on-main-thread; the same viewWillDraw and GL thread
  interplay
 Status: 11.22: 2026-11-18: a winemac.so built with it, swapped into
  11.22-build12 (macOS 26.7.2): d3d8-up-draw-speed 200 of 200 runs passed,
- gl-context-dealloc (2000 devices a run) 5 of 5. 2026-11-25: in build0;
- gl-context-dealloc (1000 devices) passes on an 11.22 quick build.
- 11.21, 10.0: 2026-11-18: ported from 11.22 unchanged; in the build0 test
- tarballs; no separate run.
+ gl-context-dealloc (2000 devices a run) 5 of 5.
+ 11.21, 10.0: 2026-11-18: ported from 11.22 unchanged; no separate run.
 
 diff --git a/dlls/winemac.drv/cocoa_opengl.m b/dlls/winemac.drv/cocoa_opengl.m
 index 08a55f3..8b12d45 100644

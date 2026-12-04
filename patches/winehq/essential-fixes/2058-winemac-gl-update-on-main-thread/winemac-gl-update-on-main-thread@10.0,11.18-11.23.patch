@@ -32,13 +32,10 @@ Related: winemac-serialise-gl-context-changes,
 No test: timing only: it takes a context that's pending on a view with no
  latent view, which so far has only happened in the middle of a fullscreen
  Space transition
-Status: 11.22: 2026-11-17: built in macfixes-11.22-build5; the regression
- suite passes. Confirmed: White Wolf Queen's Big Fish trial on macOS 26 ran
- 10 of 10 launches without a hang (4 hangs in 7 on builds 2 and 4).
- 11.21: 2026-11-17: built in macfixes-11.21-build6; the regression suite
- passes. No game run on 11.21.
- 10.0: 2026-11-17: built in macfixes-10.0-build6; the regression suite
- passes. No game run on 10.0.
+Status: 11.22: 2026-11-17: confirmed: White Wolf Queen's Big Fish trial on
+ macOS 26 ran 10 of 10 launches without a hang (4 hangs in 7 on builds 2 and
+ 4).
+ 11.21, 10.0: 2026-11-17: no game run.
 
 diff --git a/dlls/winemac.drv/cocoa_opengl.m b/dlls/winemac.drv/cocoa_opengl.m
 index c15aefe..5488840 100644

@@ -20,10 +20,11 @@ Known issues: A prefix first set up by a build without FEX (the wine
  don't run in it under this build until both values are changed: wine reg
  add 'HKLM\Software\Microsoft\Wow64\x86' /ve /d libwow64fex.dll /f, and
  the same under Wow64\amd64 with libarm64ecfex.dll.
-Status: 11.23: 2026-12-04: written; the same values set in the registry
- ran x86 and x86_64 programs in the arm64 experiment (2026-12-03)
- 11.23: 2026-12-04: in wine-macfixes-11.23-build0 macos-arm64 (local host build, meeka, macOS 27.2.1, M1 Max): a new prefix ran i686 and x86_64
- programs (smoke windows, the regression suite) with no registry change
+Status: 11.23: 2026-12-04: written; the same values set in the registry ran
+ x86 and x86_64 programs in the arm64 experiment (2026-12-03)
+ 11.23: 2026-12-04: in a local arm64 build (meeka, macOS 27.2.1, M1 Max), a
+ new prefix ran i686 and x86_64 programs (smoke windows, the regression suite)
+ with no registry change
 
 diff --git a/loader/wine.inf.in b/loader/wine.inf.in
 index 3ca8f7b..32ab3e4 100644

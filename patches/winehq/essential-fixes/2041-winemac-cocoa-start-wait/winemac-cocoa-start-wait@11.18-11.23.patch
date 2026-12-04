@@ -29,10 +29,7 @@ Enable: reg HKCU\Software\Wine\Mac Driver\CocoaStartTimeout = <seconds> (REG_SZ)
 Related: win32u-desktop-wait; explorer's own wait for Cocoa can take up to
  this patch's 60 s, which the desktop wait has to outlast
 No test: needs a fully loaded Mac
-Status: 11.21: 2026-11-22: in the build0 test tarball; built before in
- macfixes-11.21-build1 (2026-11-15). Behaviour not tested on its own.
- 11.22: 2026-11-22: in the build0 test tarball. Behaviour not tested on its
- own.
+Status: 11.21, 11.22: 2026-11-22: behaviour not tested on its own.
 
 diff --git a/dlls/winemac.drv/cocoa_main.m b/dlls/winemac.drv/cocoa_main.m
 index e80aa93..1c14e85 100644

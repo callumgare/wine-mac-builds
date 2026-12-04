@@ -33,9 +33,9 @@ Known issues: make reads the variable from the environment each time
  WINE_VERSION_LABEL set drops the label.
 Build-env: WINE_VERSION_LABEL
 No test: not behaviour; the smoke test checks the version string
-Status: 10.0: 2026-11-25: label made a build variable and the warning
- dropped; checked by generating dlls/ntdll/unix/version.c from the patched
- configure's rule with and without WINE_VERSION_LABEL; not yet in a build.
+Status: 10.0: 2026-11-25: label made a build variable and the warning dropped;
+ checked by generating dlls/ntdll/unix/version.c from the patched configure's
+ rule with and without WINE_VERSION_LABEL.
 
 diff --git a/configure b/configure
 index fe7464a..2359289 100755
