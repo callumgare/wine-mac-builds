@@ -63,12 +63,8 @@ Evidence: Sikarugir 10.0_8: kernelbase.dll (both arches): a 7-entry
 Expects before it: kernelbase-replace-launchers (context)
 Related: ntdll-cef-command-line-args; it makes Epic's and Ubisoft's CEF
  honour command-line switches (this table has no entry for either)
-Status: 11.21, 11.22: 2026-11-26: matches the program's file name with
- wcsicmp instead of wcsstr on the path
- 11.21: 2026-11-26: quick builds 20261126T005336 and T023339 (macOS 26.7.2,
- M1 Max): smoke and the regression suite passed
- 11.22: 2026-11-26: quick builds 20261126T002454 and T025644 (macOS 26.7.2,
- M1 Max): smoke and the regression suite passed
+Status: 11.21, 11.22: 2026-11-26: matches the program's file name with wcsicmp
+ instead of wcsstr on the path
  11.22: 2026-11-26: Steam (client current on 2026-11-26), signed in, in a
  Screen Slots login (macOS 26.7.2, M1 Max): with quick 20261126T040125 the
  sign-in window, Store, Library and Friends List render; with plain
