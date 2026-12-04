@@ -5,14 +5,22 @@
   bin/wine, bin/wineserver, lib/wine/x86_64-unix/wine and GStreamer's
   gst-plugin-scanner. Libraries take their process's entitlements and get none.
 
-  allow-unsigned-executable-memory: Windows programs' code is mapped and
-  written at run time, never signed.
-  disable-library-validation: a host app or a user may load its own libraries
-  into Wine (DYLD_INSERT_LIBRARIES, plugins) that aren't signed by this team.
-  allow-dyld-environment-variables: so they can, and for DYLD_* debugging
-  (the smoke test uses DYLD_PRINT_LIBRARIES).
-  device.audio-input: Windows programs that record sound; without it macOS
-  never asks and the microphone reads silence.
+  What each is for, and what happens without it (each left out in turn from
+  a Developer ID signed macfixes 11.23 x86_64 build on Apple silicon, macOS
+  27.2, 2026-12-04):
+  disable-library-validation: Wine maps its own PE files (ntdll.dll and the
+  rest) executable, and they carry no code signature: without it wineboot
+  fails at once ("failed to set 60000020 protection on ... ntdll.dll section
+  .text"). It also lets a host app or a user load libraries into Wine that
+  aren't signed by this team (DYLD_INSERT_LIBRARIES, plugins).
+  allow-dyld-environment-variables: without it macOS drops DYLD_* variables
+  (DYLD_INSERT_LIBRARIES, DYLD_PRINT_LIBRARIES, which the smoke test uses).
+  allow-unsigned-executable-memory: Windows programs' code is written and
+  made executable at run time. Under Rosetta wineboot, cmd and the whole
+  regression suite ran without it; it stays for Intel Macs, where nothing
+  translates that code and the check wasn't run.
+  device.audio-input: Windows programs that record sound; under the hardened
+  runtime macOS never asks without it, and the microphone reads silence.
 -->
 <plist version="1.0">
 <dict>
