@@ -139,6 +139,12 @@ that Wine 11's own fix still holds.
 Programs in `helpers/` that a test names with `Wrapper:`:
 
 - `needs-opengl` skips the test on a Mac without accelerated OpenGL.
+- `needs-real-gpu [<helper> <args>]` skips the test in a VM, and otherwise
+  runs it, through the helper named first if there is one. For tests that
+  draw with Metal: in a Tart VM, a frame `dxmt-d3d11` drew on the
+  paravirtual GPU landed in a page the guest had given to another file
+  (macOS 27.2 guest, 2026-12-04), and later tests failed. VM builds run
+  both kinds on the host afterwards (`build/hostgl.sh`).
 - `mac-cpus` passes the Mac's real processor count.
 - `prefix-env` sets variables to paths inside the prefix.
 - `occupy-exe-base` loads a small library (compiled with `xcrun clang` on first use) into every Wine process of the run. It takes an address range that the test names, before Wine maps anything there.

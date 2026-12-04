@@ -32,6 +32,14 @@
 #
 # The build itself runs on the VM's own disk, which is faster than the share.
 #
+# arm64 (WMB_ARCH=arm64, a toolchain with TOOLCHAIN_ARCH=arm64): the image is
+# macOS 27, so this Mac must run macOS 27 too. The guest has no keychain, so
+# it can't give wine.app the Developer ID signature it needs to launch: the
+# guest's sign.sh leaves wine.app as a tar file in sign/<run>/ on the share,
+# this script signs it with WMB_LOADER_IDENTITY (required for builds) and
+# answers with a new file (a new name, since virtiofs can serve a replaced
+# file's old contents), and the guest carries on with smoke and regress.
+#
 # After a successful build or quick build, the OpenGL regression tests run
 # on this Mac itself (build/hostgl.sh), since the VM has no accelerated
 # OpenGL.
@@ -64,11 +72,22 @@ case "$1" in
     *) die "vm: don't know which image '$1' needs" ;;
 esac
 load_toolchain "$tc_id"
-# Not yet for arm64: the guest isn't given WMB_ARCH, signing wine.app
-# needs the host's keychain, and the image (macOS 27 with Xcode, 93 GB)
-# hasn't been tried. Build arm64 with `wmb host`.
-[[ ${TOOLCHAIN_ARCH:-x86_64} == x86_64 && ${WMB_ARCH:-x86_64} == x86_64 ]] ||
-    die "vm: arm64 builds and toolchains don't run in VMs yet; use ./wmb host (or ./wmb toolchain) on a Mac with macOS 27"
+# arm64 (WMB_ARCH=arm64): the arm64 toolchain's image is macOS 27, which
+# needs a macOS 27 host. The guest can't sign wine.app with the Developer
+# ID (no keychain), so this script signs it for the guest
+# (serve_sign_requests below), with WMB_LOADER_IDENTITY from this Mac's
+# login keychain: check now that it can.
+ARM64=0
+if [[ ${TOOLCHAIN_ARCH:-x86_64} == arm64 ]]; then
+    ARM64=1
+    (( $(sw_vers -productVersion | cut -d. -f1) >= 27 )) ||
+        die "vm: arm64 VMs run macOS 27, which needs macOS 27 on this Mac"
+    if [[ $1 != toolchain ]]; then
+        [[ -n ${WMB_LOADER_IDENTITY:-} ]] ||
+            die "vm: arm64 builds need WMB_LOADER_IDENTITY, to sign the guest's wine.app"
+        WMB_LANE= check_loader_signing
+    fi
+fi
 
 command -v tart >/dev/null || die "tart isn't installed (brew install openai/tools/tart)"
 # A process launchd started (a runner run as a LaunchAgent) can't read a
@@ -140,6 +159,7 @@ cleanup() {
     for _ in $(seq 30); do vm_running || break; sleep 2; done
     tart stop "$VM" >/dev/null 2>&1 || true
     if [[ -n "$CCACHE_IMG" ]]; then rm -rf "$CCACHE_LOCK"; fi
+    rm -rf "$SIGN_DIR"
     if [[ $QUICK -eq 1 ]]; then
         log "Shut down $VM, kept for the next quick build"
     elif [[ $KEEP -eq 1 ]]; then
@@ -147,6 +167,31 @@ cleanup() {
     else
         tart delete "$VM" >/dev/null 2>&1 || true
     fi
+}
+# serve_sign_requests: sign each wine.app the guest has handed over
+# (sign.sh's host_sign_loader) as sign.sh signs it outside a VM, and
+# answer under a new name.
+SIGN_DIR="$SHARE/sign/$RUN"
+[[ $ARM64 -eq 0 ]] || mkdir -p "$SIGN_DIR"
+serve_sign_requests() {
+    local req base t
+    for req in "$SIGN_DIR"/*.req.tar; do
+        [[ -f $req ]] || continue
+        base="${req%.req.tar}"
+        [[ -f $base.signed.tar || -f $base.failed ]] && continue
+        t="$(mktemp -d)"
+        if tar -xf "$req" -C "$t" &&
+            codesign --force --sign "$WMB_LOADER_IDENTITY" --identifier au.gare.callum.wine \
+                --entitlements "$WMB_ROOT/build/entitlements-loader.plist" "$t/wine.app" 2> "$t/err" &&
+            (cd "$t" && COPYFILE_DISABLE=1 tar -cf "$base.signed.part" wine.app); then
+            mv "$base.signed.part" "$base.signed.tar"
+            log "Signed the guest's wine.app with $WMB_LOADER_IDENTITY"
+        else
+            cat "$t/err" > "$base.failed" 2>/dev/null || echo "couldn't sign it" > "$base.failed"
+            warn "couldn't sign the guest's wine.app: $(cat "$base.failed")"
+        fi
+        rm -rf "$t"
+    done
 }
 vm_running() { tart list 2>/dev/null | grep -E "[[:space:]]${VM}[[:space:]].*running" >/dev/null; }
 
@@ -190,6 +235,16 @@ rm -f "$EXIT_FILE"; : > "$LOG"
     echo '    cd "$HOME/wmb"'
     printf '    export WMB_CACHE_DIR=%q WMB_OUT_DIR=%q WMB_WORK_DIR="$HOME/work"\n' "$GUEST_SHARE/cache" "$GUEST_SHARE/out"
     printf '    export WMB_LANE=tart GITHUB_ACTIONS=%q WMB_BUILD_NUMBER=%q\n' "${GITHUB_ACTIONS:-}" "${WMB_BUILD_NUMBER:-0}"
+    # wineboot looks up the Mac's own name (dnsapi's get_hostinfo). The
+    # image's name ends in .local, so the lookup goes to mDNS, and from
+    # wine.app (arm64) that raises macOS's Local Network prompt, which
+    # nobody answers in a VM: every new Wine session then waits on it for
+    # a minute or more. Listing the .local name in /etc/hosts doesn't stop
+    # it; a name outside .local that /etc/hosts answers does.
+    echo '    { sudo -n scutil --set HostName wmb-vm && printf "127.0.0.1 wmb-vm\n::1 wmb-vm\n" | sudo -n tee -a /etc/hosts > /dev/null; } || echo "Could not rename the VM wmb-vm: Wine may wait on the Local Network prompt"'
+    if [[ $ARM64 -eq 1 ]]; then
+        printf '    export WMB_ARCH=arm64 WMB_UNLISTED_PLATFORM=%q WMB_VM_SIGN_DIR=%q\n' "${WMB_UNLISTED_PLATFORM:-}" "$GUEST_SHARE/sign/$RUN"
+    fi
     if [[ $QUICK -eq 1 ]]; then
         printf '    export WMB_QUICK=%q WMB_TESTS=%q\n' "$WMB_QUICK" "${WMB_TESTS:-}"
     fi
@@ -212,7 +267,7 @@ tail -n +1 -F "$LOG" &
 TAIL_PID=$!
 until [[ -s "$EXIT_FILE" ]]; do
     vm_running || { kill $TAIL_PID; die "VM $VM stopped unexpectedly"; }
-    sleep 10
+    if [[ $ARM64 -eq 1 ]]; then serve_sign_requests; sleep 2; else sleep 10; fi
 done
 sleep 2; kill $TAIL_PID 2>/dev/null || true
 status="$(cat "$EXIT_FILE")"

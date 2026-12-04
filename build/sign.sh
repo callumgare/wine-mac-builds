@@ -94,6 +94,26 @@ machos() {
     done < <(find "$@" -type f -print0)
 }
 
+# host_sign_loader <wine.app>: in a VM, which has no keychain with the
+# identity, have the host sign wine.app. vm.sh sets WMB_VM_SIGN_DIR, a
+# folder in the share, and signs each request it finds there with
+# WMB_LOADER_IDENTITY. The answer gets a new name rather than replacing the
+# request: virtiofs can keep serving a replaced file's old contents.
+host_sign_loader() {
+    local app="$1" req
+    req="$WMB_VM_SIGN_DIR/$(date +%s)-$$"
+    (cd "$(dirname "$app")" && COPYFILE_DISABLE=1 tar -cf "$req.part" wine.app) && mv "$req.part" "$req.req.tar" ||
+        die "couldn't hand ${app#"$T/"} to the host"
+    log "Waiting for the host to sign ${app#"$T/"}"
+    for _ in $(seq 600); do [[ -f $req.signed.tar || -f $req.failed ]] && break; sleep 1; done
+    [[ -f $req.signed.tar ]] ||
+        die "the host didn't sign ${app#"$T/"}: $(cat "$req.failed" 2>/dev/null || echo "no answer in 10 minutes")"
+    rm -rf "$app"
+    tar -xf "$req.signed.tar" -C "$(dirname "$app")" || die "couldn't unpack the host's ${app#"$T/"}"
+    codesign --verify --strict "$app" || die "the host's ${app#"$T/"} doesn't verify"
+    log "${app#"$T/"} signed by the host"
+}
+
 G="$T/lib/GStreamer.framework"
 [[ $identity == - ]] && group_start "Signing ad hoc" || group_start "Signing as $identity"
 n=0
@@ -117,7 +137,9 @@ if [[ -n $APP ]]; then
     [[ "$(plutil -extract CFBundleIdentifier raw "$APP/Contents/Info.plist")" == au.gare.callum.wine ]] ||
         die "${APP#"$T/"}: Info.plist's CFBundleIdentifier isn't au.gare.callum.wine (package.sh sets it)"
     sign_one "$APP" || die "couldn't sign ${APP#"$T/"}"
-    if [[ $identity == - && -z ${WMB_LOADER_IDENTITY:-} ]]; then
+    if [[ $identity == - && ${WMB_LANE:-} == tart && -n ${WMB_VM_SIGN_DIR:-} ]]; then
+        host_sign_loader "$APP"
+    elif [[ $identity == - && -z ${WMB_LOADER_IDENTITY:-} ]]; then
         warn "${APP#"$T/"} is signed ad hoc and won't launch; set WMB_LOADER_IDENTITY to run this build"
     fi
 fi

@@ -42,8 +42,9 @@
 #                                by tests/regress/screenshot.py <png> <log> <check>
 #                                <args>
 #
-# WMB_REGRESS_GL=only runs just the tests wrapped in needs-opengl, and fails
-# if the Mac offers no accelerated OpenGL (build/hostgl.sh uses it).
+# WMB_REGRESS_GL=only runs just the tests wrapped in needs-opengl or
+# needs-real-gpu (the ones a VM skips), and fails if the Mac offers no
+# accelerated OpenGL (build/hostgl.sh uses it).
 #
 source "$(dirname "$0")/lib.sh"
 
@@ -205,7 +206,7 @@ for src in "$WMB_ROOT"/tests/regress/*.c "$WMB_ROOT"/tests/regress/*.sh; do
         [[ -z ${WMB_REGRESS_ONLY:-} ]] || log "regress: $name: skipped (the build doesn't bundle$missing)"
         continue
     fi
-    if [[ ${WMB_REGRESS_GL:-} == only && ${wrapper[0]:-} != needs-opengl ]]; then
+    if [[ ${WMB_REGRESS_GL:-} == only && ${wrapper[0]:-} != needs-opengl && ${wrapper[0]:-} != needs-real-gpu ]]; then
         continue
     fi
     if [[ ${#screenshot[@]} -gt 0 && -n ${WMB_REGRESS_NO_SCREEN:-} ]]; then

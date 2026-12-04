@@ -16,8 +16,9 @@
 # 11.22, 2026-11-18) and the code signatures (tools/same-code compares them
 # without); host takes about half the time.
 #
-# arm64 builds need macOS 27 on the Mac and only build in lane host (vm.sh
-# refuses them for now): lane vm builds x86_64 alone.
+# arm64 builds need macOS 27 on the Mac. In lane vm the guest can't sign
+# wine.app with the Developer ID it needs to run; vm.sh signs it on the
+# host, with WMB_LOADER_IDENTITY, through the shared folder.
 #
 # Manual only. The self-hosted runner must never run pull-request code,
 # which anyone can open: don't add pull_request triggers here.
@@ -90,10 +91,6 @@ jobs:
           echo "build_number=$n" >> "$GITHUB_OUTPUT"
           echo "name=$(build_name "$FLAVOUR" "$VERSION" "$n")" >> "$GITHUB_OUTPUT"
           platforms="$(build_platforms "$FLAVOUR" "$VERSION")"
-          if [[ $LANE == vm && $platforms != x86_64 ]]; then
-            echo "::warning::lane vm builds x86_64 only (the flavour lists $platforms)"
-            platforms=x86_64
-          fi
           echo "Platforms: $platforms"
           echo "platforms=$(printf '%s\n' $platforms | jq -R . | jq -sc .)" >> "$GITHUB_OUTPUT"
 

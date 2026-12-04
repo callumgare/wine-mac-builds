@@ -64,8 +64,8 @@ notary_auth() {
 # (quick, VM, local) signs only its loader, wine.app, with
 # WMB_LOADER_IDENTITY (sign.sh), since macOS won't launch it ad hoc. Check
 # now that codesign can use that identity; without one, warn that the build
-# won't run. A VM has no keychain: its wine.app stays ad hoc, and the host
-# signs a copy to test it.
+# won't run. A VM has no keychain: the host signs its wine.app (vm.sh,
+# sign.sh's host_sign_loader), and checks the identity before it starts.
 # check_cert_expiry <identity>: fail if the identity's certificate has
 # expired, warn in its last 60 days. (A renewed certificate also needs a new
 # build/wine-arm64.provisionprofile: the profile names the certificate.)

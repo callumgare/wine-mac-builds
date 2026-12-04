@@ -34,8 +34,8 @@ projects.
   apart from `BUILD-INFO.json` and the code signatures), `./wmb vm quick …`
   (a test build; see below), `./wmb regress --tree <dir>`. Each builds
   `macos-x86_64` unless `WMB_ARCH=arm64` says `macos-arm64`, which needs
-  macOS 27 and the arm64 toolchain (see Signing for `WMB_LOADER_IDENTITY`),
-  and isn't built in VMs yet (vm.sh refuses it). build.yml builds each
+  macOS 27 and the arm64 toolchain (see Signing for `WMB_LOADER_IDENTITY`;
+  in a VM, the Mac running it needs macOS 27 too). build.yml builds each
   platform the flavour lists, one after the other, under one build number,
   and `tools/publish <build name>` publishes them together.
 - `flavours/` defines each flavour: its base, its patch sets
@@ -120,7 +120,11 @@ projects.
   sign.sh signs `wine.app` alone with `WMB_LOADER_IDENTITY` (that Developer
   ID; no hardened runtime), which needs the GUI session's keychain like
   any Developer ID signing. Without it the build's `wine.app` stays ad hoc
-  and can't run. package.sh sets `wine.app`'s `CFBundleIdentifier`;
+  and can't run. A VM has no keychain: there sign.sh leaves `wine.app` as
+  a tar file in the shared folder (`sign/<run>/`), vm.sh signs it on the
+  host with `WMB_LOADER_IDENTITY` and answers with a new file (a new name,
+  as virtiofs can serve a replaced file's old contents), and the build
+  carries on. package.sh sets `wine.app`'s `CFBundleIdentifier`;
   sign.sh signs it as a bundle, last, with
   `build/entitlements-loader.plist`.
 - WineHQ's ARM64 loader needs macOS 27 (its README; the loader is linked
@@ -233,9 +237,12 @@ projects.
 - Build VMs have no accelerated OpenGL, so GL tests skip there: the
   guest's virtual GPU (`AppleParavirtGPU`) names no OpenGL bundle
   (`IOGLBundleName`), so macOS offers only its software renderer, which
-  Wine's Mac driver doesn't take. `./wmb vm build` and `./wmb vm quick`
-  therefore run the GL tests on the host afterwards (`build/hostgl.sh`;
-  `WMB_VM_HOST_GL=0` skips it). The host needs a GUI session for the
+  Wine's Mac driver doesn't take. Metal tests skip there too
+  (`needs-real-gpu`): a frame `dxmt-d3d11` drew on the paravirtual GPU
+  ended up in a page the guest had given to another file's cache, and the
+  tests after it failed (macOS 27.2 guest, 2026-12-04). `./wmb vm build`
+  and `./wmb vm quick` therefore run both on the host afterwards
+  (`build/hostgl.sh`; `WMB_VM_HOST_GL=0` skips it). The host needs a GUI session for the
   user running the build, and screen-taking tests only run with
   `WMB_HOSTGL_SCREEN=1`.
 - Some Rosetta behaviour differs between macOS versions (see the suite's
@@ -490,6 +497,15 @@ projects.
   it must come out byte-identical to one without; when changing compiler
   flags or the cache setup, check that first on a few modules (see
   "Debugging techniques"), then with two full builds.
+- A guest has a GUI session nobody watches, so a prompt there waits
+  forever. To see it: `tart exec <vm> launchctl asuser 501 screencapture
+  -x /tmp/s.png`, then copy the file out with `tart exec <vm> cat
+  /tmp/s.png`. Found this way (macOS 27.2 guest, 2026-12-04): the guest's
+  name ends in `.local`, and wineboot's lookup of the Mac's own name
+  (dnsapi) from `wine.app` raised the Local Network prompt; every new
+  Wine session waited on it for a minute or more. Listing the `.local`
+  name in `/etc/hosts` didn't stop it. vm.sh renames the guest `wmb-vm`
+  and lists that instead.
 
 ## Conventions
 

@@ -1,0 +1,24 @@
+#!/bin/bash
+# SPDX-License-Identifier: LGPL-2.1-or-later
+#
+# needs-real-gpu [<helper> <helper args>...] <command...>: skip the test
+# (exit 77) in a VM; elsewhere run the command, through another helper in
+# this folder when the first argument names one (needs-real-gpu tree-env
+# WINEDLLPATH_DXMT=lib/dxmt <wine> <exe>).
+#
+# For tests that draw with Metal. A Tart VM's Metal runs on its paravirtual
+# GPU, and there a frame dxmt-d3d11 drew ended up in a page the guest had
+# since given to another file's cache: a 16 KB block of a clang header held
+# nothing but the test's pixel colour, and every later x86_64 test failed to
+# compile (macOS 27.2 guest, 2026-12-04). So in VMs these tests run on the
+# host afterwards, with the OpenGL ones (build/hostgl.sh).
+if [[ "$(/usr/sbin/sysctl -n kern.hv_vmm_present 2>/dev/null)" == 1 ]]; then
+    echo "needs-real-gpu: this Mac is a VM; skipped (build/hostgl.sh runs it on the host)"
+    exit 77
+fi
+helper="$(dirname "$0")/${1:-}"
+if [[ -n ${1:-} && $1 != */* && -x $helper ]]; then
+    shift
+    exec "$helper" "$@"
+fi
+exec "$@"

@@ -4,7 +4,7 @@
  * Needs: dxmt
  * Timeout: 90
  * Libs: -ld3d11 -ld3dcompiler -ldxguid
- * Wrapper: tree-env WINEDLLPATH_DXMT=lib/dxmt
+ * Wrapper: needs-real-gpu tree-env WINEDLLPATH_DXMT=lib/dxmt
  * Guards: winemetal-stub winemac-export-macdrv-functions
  *
  * The DXMT the build bundles, turned on as a launcher does
@@ -15,7 +15,8 @@
  * and the back buffer read back. DXMT's d3d11.dll and dxgi.dll need
  * winemetal.dll's stub in the prefix (winemetal-stub) and present through
  * winemac.so's macdrv_functions (winemac-export-macdrv-functions); its Unix
- * half (winemetal.so) needs Metal, so the test needs a GUI session.
+ * half (winemetal.so) needs Metal, so the test needs a GUI session, and a
+ * real GPU (needs-real-gpu: in VMs it runs on the host afterwards).
  *
  * Passes when DXMT's d3d11.dll is the one loaded (winemetal.dll, which it
  * imports and Wine's doesn't, is loaded too; a DLL found on a WINEDLLPATH
