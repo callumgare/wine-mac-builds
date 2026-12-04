@@ -91,7 +91,11 @@ Expects before it: winemac-centre-fullscreen-gdi,
 Related: winemac-clip-follows-window, winemac-cocoa-start-wait; cursor
  clips go through macdrv_clip_cursor, which host mode hooks, and host mode
  still waits for Cocoa to start
-Status: 11.23: 2026-12-04: view layers, arm64 VM build0 (meeka, M1 Max, macOS
+Status: 11.23: 2026-12-04: Second Chance's host with view layers (its main,
+ 3f6f6de2), in a Screen Slots slot, x86_64 quick build with view layers and
+ the Rosetta fault fix: Key Fairy Demo on DXMT drew in the host's window,
+ took clicks and exited cleanly.
+ 11.23: 2026-12-04: view layers, arm64 VM build0 (meeka, M1 Max, macOS
  27.2, Screen Slots slot), wmh-testhost and show-layer: a D3D11 program on
  DXMT, aarch64 and x86_64, drew in the host's CALayerHost (1441 and 1445
  frames in 20 s; view_layer 0 sent before view_destroy); earlier the same
