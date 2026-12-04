@@ -1,0 +1,103 @@
+SPDX-License-Identifier: LGPL-2.1-or-later
+Summary: Fix a zoomed or cropped OpenGL picture after a program changes the display mode
+Category: graphics
+Kind: fix
+Origin: wine-mac-builds
+Upstream: yes (b1090a3e, Wine 11.23); the same change: "winemac: Use the
+ monitor rect as backing size when emulating display modes"
+Needed until: 11.23 (WineHQ b1090a3e)
+Why: With EmulateModeset on, win32u creates each window's GL client surface
+ "raw" and renders into a framebuffer surface (an FBO of the emulated,
+ virtual size) that it blits to the client surface at the monitor's real
+ size (monitor_rect). winemac ignored client.raw and set the CGL surface
+ backing size to virtual_rect, so after a mode change the blit landed in a
+ backing of the wrong size and the picture was zoomed or cropped. winex11
+ already uses "raw ? monitor_rect : virtual_rect" for the same thing; do the
+ same. Surfaces that aren't raw keep virtual_rect, and while the emulated mode
+ matches the screen the two rects have the same size.
+ Seen in White Wolf (Gcenx 11.21, our macfixes 11.21 build1): the log
+ shows "Using experimental framebuffer OpenGL surface" and the picture
+ overflows the window. Wine 10.0 has no framebuffer surface, so this is
+ 11.x only.
+ 11.17's make_context_current takes the size from the window's client
+ rect (NtUserGetClientRect) rather than the client surface, so its copy
+ keeps the bound client surfaces in the context and uses monitor_rect
+ when the surface is raw.
+Programs: White Wolf: its OpenGL picture is zoomed and cropped after it
+ changes the display mode (Wine 11, EmulateModeset)
+Related: winemac-centre-fullscreen-gdi; the GL and GDI halves of a
+ fullscreen picture under EmulateModeset
+Status: 11.21: 2026-11-16: confirmed: White Wolf's picture is no longer zoomed
+ (Second Chance integration run).
+ 11.17: 2026-12-04: ported by hand (see Why); not run yet.
+
+diff --git a/dlls/winemac.drv/opengl.c b/dlls/winemac.drv/opengl.c
+index e336d70..3ddc8ba 100644
+--- a/dlls/winemac.drv/opengl.c
++++ b/dlls/winemac.drv/opengl.c
+@@ -61,11 +61,13 @@ struct macdrv_context
+     macdrv_opengl_context   context;
+     CGLContextObj           cglcontext;
+     HWND                    draw_hwnd;
++    struct client_surface  *draw_client;
+     macdrv_view             draw_view;
+     CGLPBufferObj           draw_pbuffer;
+     GLenum                  draw_pbuffer_face;
+     GLint                   draw_pbuffer_level;
+     HWND                    read_hwnd;
++    struct client_surface  *read_client;
+     macdrv_view             read_view;
+     CGLPBufferObj           read_pbuffer;
+     int                     swap_interval;
+@@ -1466,20 +1468,27 @@ static void make_context_current(struct macdrv_context *context, BOOL read)
+     macdrv_view view;
+     RECT view_rect;
+     CGLPBufferObj pbuffer;
++    struct client_surface *client;
+ 
+     if (read)
+     {
+         if (context->read_hwnd) NtUserGetClientRect(context->read_hwnd, &view_rect, NtUserGetDpiForWindow(context->read_hwnd));
+         view = context->read_view;
++        client = context->read_client;
+         pbuffer = context->read_pbuffer;
+     }
+     else
+     {
+         if (context->draw_hwnd) NtUserGetClientRect(context->draw_hwnd, &view_rect, NtUserGetDpiForWindow(context->draw_hwnd));
+         view = context->draw_view;
++        client = context->draw_client;
+         pbuffer = context->draw_pbuffer;
+     }
+ 
++    /* A raw client surface (EmulateModeset's framebuffer surface) is drawn
++     * at the monitor's real size, not the window's emulated client size. */
++    if (view && client && client->raw) view_rect = client->monitor_rect;
++
+     if (view || !pbuffer)
+         macdrv_make_context_current(context->context, view, cgrect_from_rect(view_rect));
+     else
+@@ -2259,6 +2268,7 @@ static BOOL macdrv_make_current(struct opengl_drawable *draw_base, struct opengl
+     }
+ 
+     context->read_hwnd = context->draw_hwnd = NULL;
++    context->read_client = context->draw_client = NULL;
+     context->read_view = context->draw_view = NULL;
+     context->read_pbuffer = context->draw_pbuffer = NULL;
+ 
+@@ -2266,6 +2276,7 @@ static BOOL macdrv_make_current(struct opengl_drawable *draw_base, struct opengl
+     {
+         struct macdrv_client_surface *client = impl_from_client_surface(draw->base.client);
+         context->draw_hwnd = draw->base.client->hwnd;
++        context->draw_client = draw->base.client;
+         context->draw_view = client->cocoa_view;
+     }
+     else
+@@ -2279,6 +2290,7 @@ static BOOL macdrv_make_current(struct opengl_drawable *draw_base, struct opengl
+         {
+             struct macdrv_client_surface *client = impl_from_client_surface(read->base.client);
+             context->read_hwnd = read->base.client->hwnd;
++            context->read_client = read->base.client;
+             context->read_view = client->cocoa_view;
+         }
+         else
