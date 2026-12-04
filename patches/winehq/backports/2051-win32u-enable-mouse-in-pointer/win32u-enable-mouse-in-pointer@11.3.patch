@@ -1,0 +1,125 @@
+SPDX-License-Identifier: LGPL-2.1-or-later
+Summary: EnableMouseInPointer semi-stub: turn it on and send WM_POINTER messages for mouse input
+Category: input
+Kind: fix
+Origin: winehq
+  Version: 11.4
+  Commit: b94237cd34864bd8f920b44532f7827a73784563
+  Bugs: 59415
+  MR: 10120
+  Authors: Paul Gofman
+  URL: https://gitlab.winehq.org/wine/wine/-/commit/b94237cd34864bd8f920b44532f7827a73784563
+  Changes: verbatim (11.3 has 71b686ce9fdc already)
+  Note: 71b686ce9fdc is in Wine 11.3 (committed 2026-02-19), b94237cd3486
+    in 11.4. Sikarugir 10.0_8 ships the first: its win32u has the
+    semi-stub and the mouse-to-WM_POINTER conversion.
+Upstream: yes (Wine 11.3; the button fix, b94237cd3486, since Wine 11.4)
+Needed until: 11.4 (WineHQ b94237cd3486)
+Why: EnableMouseInPointer and IsMouseInPointerEnabled were stubs that
+ failed. Now the first EnableMouseInPointer call sets the process-wide
+ state, a later call asking for the opposite fails with
+ ERROR_ACCESS_DENIED, and while it is enabled each mouse move, button and
+ wheel message also sends the window the matching WM_POINTER* message
+ (except for mouse input generated from pen or touch). WM_POINTERDOWN comes
+ only for the first button pressed and WM_POINTERUP only when the last is
+ released, as on Windows (b94237cd; without it a second button sent a
+ second WM_POINTERDOWN and two WM_POINTERUPs).
+Programs: In Falsus demo (Unreal Engine, WineHQ bug 59415): no input after
+ the title screen. Unity 6 games (bug 53847: The Planet Crafter, How to
+ Fish): the mouse is ignored
+Uncertain: whether it's enough for every Unity 6 game: WineHQ bug 53847 is
+ still open, and so is bug 59429 (In Falsus's rhythm sections, after this
+ fix).
+Status: 11.3: 2026-12-04: b94237cd alone, as 11.3 has 71b686ce9fdc; not run.
+
+diff --git a/dlls/win32u/message.c b/dlls/win32u/message.c
+index b5d0a542ad0..f5910bd7b6e 100644
+--- a/dlls/win32u/message.c
++++ b/dlls/win32u/message.c
+@@ -2552,6 +2552,32 @@ static BOOL process_keyboard_message( MSG *msg, UINT hw_id, HWND hwnd_filter,
+     return TRUE;
+ }
+ 
++static WORD pointer_buttons_from_mouse_buttons( WORD mouse_flags )
++{
++    static const struct
++    {
++        WORD mouse_flag;
++        WORD pointer_flag;
++    }
++    flags[] =
++    {
++        { MK_LBUTTON, POINTER_MESSAGE_FLAG_FIRSTBUTTON },
++        { MK_RBUTTON, POINTER_MESSAGE_FLAG_SECONDBUTTON },
++        { MK_MBUTTON, POINTER_MESSAGE_FLAG_THIRDBUTTON },
++        { MK_XBUTTON1, POINTER_MESSAGE_FLAG_FOURTHBUTTON },
++        { MK_XBUTTON2, POINTER_MESSAGE_FLAG_FIFTHBUTTON },
++    };
++
++    WORD pointer_flags = 0;
++    unsigned int i;
++
++    for (i = 0; i < ARRAY_SIZE(flags); ++i)
++    {
++        if (mouse_flags & flags[i].mouse_flag) pointer_flags |= flags[i].pointer_flag;
++    }
++    return pointer_flags;
++}
++
+ /***********************************************************************
+  *          process_mouse_message
+  *
+@@ -2607,35 +2633,40 @@ static BOOL process_mouse_message( MSG *msg, UINT hw_id, ULONG_PTR extra_info, H
+ 
+     if ((extra_info & 0xffffff00) != 0xff515700 && is_mouse_in_pointer_enabled( msg->hwnd ))
+     {
+-        WORD flags = POINTER_MESSAGE_FLAG_INRANGE;
++        WORD flags = POINTER_MESSAGE_FLAG_INRANGE, pointer_button_flags;
+         DWORD message = 0;
+ 
++        pointer_button_flags = pointer_buttons_from_mouse_buttons( LOWORD( msg->wParam ));
++        if (pointer_button_flags) flags |= pointer_button_flags | POINTER_MESSAGE_FLAG_INCONTACT;
++
+         switch (msg->message)
+         {
+         case WM_MOUSEMOVE:
+             message = WM_POINTERUPDATE;
+-            flags |= POINTER_MESSAGE_FLAG_PRIMARY;
++            if (!pointer_button_flags) flags |= POINTER_MESSAGE_FLAG_PRIMARY;
+             break;
+         case WM_LBUTTONDOWN:
+         case WM_RBUTTONDOWN:
+         case WM_MBUTTONDOWN:
+         case WM_XBUTTONDOWN:
+-            message = WM_POINTERDOWN;
+-            flags |= POINTER_MESSAGE_FLAG_PRIMARY|POINTER_MESSAGE_FLAG_INCONTACT;
+-            if (msg->message == WM_LBUTTONDOWN) flags |= POINTER_MESSAGE_FLAG_FIRSTBUTTON;
+-            if (msg->message == WM_RBUTTONDOWN) flags |= POINTER_MESSAGE_FLAG_SECONDBUTTON;
+-            if (msg->message == WM_MBUTTONDOWN) flags |= POINTER_MESSAGE_FLAG_THIRDBUTTON;
+-            if (msg->message == WM_XBUTTONDOWN && LOWORD( msg->wParam ) == MK_LBUTTON) flags |= POINTER_MESSAGE_FLAG_FIRSTBUTTON;
+-            if (msg->message == WM_XBUTTONDOWN && LOWORD( msg->wParam ) == MK_RBUTTON) flags |= POINTER_MESSAGE_FLAG_SECONDBUTTON;
+-            if (msg->message == WM_XBUTTONDOWN && LOWORD( msg->wParam ) == MK_MBUTTON) flags |= POINTER_MESSAGE_FLAG_THIRDBUTTON;
+-            if (msg->message == WM_XBUTTONDOWN && LOWORD( msg->wParam ) == MK_XBUTTON1) flags |= POINTER_MESSAGE_FLAG_FOURTHBUTTON;
+-            if (msg->message == WM_XBUTTONDOWN && LOWORD( msg->wParam ) == MK_XBUTTON2) flags |= POINTER_MESSAGE_FLAG_FIFTHBUTTON;
++            if (pointer_button_flags & (pointer_button_flags - 1))
++            {
++                /* More than one flag in pointer_button_flags, some buttons were already pressed.
++                 * WM_POINTERDOWN is only sent on the first button press. */
++                message = WM_POINTERUPDATE;
++            }
++            else
++            {
++                message = WM_POINTERDOWN;
++                flags |= POINTER_MESSAGE_FLAG_PRIMARY;
++            }
+             break;
+         case WM_LBUTTONUP:
+         case WM_RBUTTONUP:
+         case WM_MBUTTONUP:
+         case WM_XBUTTONUP:
+-            message = WM_POINTERUP;
++            /* WM_POINTERUP is only sent once all the buttons are up. */
++            message = pointer_button_flags ? WM_POINTERUPDATE : WM_POINTERUP;
+             break;
+         case WM_MOUSEWHEEL:
+             message = WM_POINTERWHEEL;
