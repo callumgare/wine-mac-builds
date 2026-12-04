@@ -14,8 +14,9 @@ Origin: crossover (ported here)
     include is marked with the hack number). Sikarugir 10.0_8 ships it:
     ntdll.so has "failed to mprotect region: %d" and never logs the
     PROT_EXEC error in Second Chance's launches.
-Upstream: partly (WineHQ 11.x maps file views without PROT_EXEC and sets the
- protection with mprotect afterwards, so only 10.0 needs this)
+Upstream: partly (from 10.20 WineHQ maps file views without PROT_EXEC and sets the
+ protection with mprotect afterwards)
+Needed until: 10.20 (WineHQ maps without PROT_EXEC from then)
 Why: In 10.0, a file view that asks for PROT_EXEC (any readable view when
  DEP is off, as for old 32-bit installers, and PE headers) is mapped with
  PROT_EXEC in the mmap call itself, and macOS can refuse that: every such

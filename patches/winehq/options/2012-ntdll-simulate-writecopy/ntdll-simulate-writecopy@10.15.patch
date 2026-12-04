@@ -3,12 +3,17 @@ Summary: WINE_SIMULATE_WRITECOPY: report copy-on-write pages as Windows does
 Category: cpu
 Kind: feature
 Origin: crossover
-  Version: 25.1.1
+  Version: 26.3.0
   CW-Hacks: 22996
-  URL: https://media.codeweavers.com/pub/crossover/source/crossover-sources-25.1.1.tar.gz
+  URL: https://media.codeweavers.com/pub/crossover/source/crossover-sources-26.3.0.tar.gz
   Files: dlls/ntdll/unix/loader.c, dlls/ntdll/unix/unix_private.h, dlls/ntdll/unix/virtual.c
   Changes: without CW HACK 24067's default-visibility export, which
-    Sikarugir 10.0_8 does not have
+    Sikarugir 10.0_8 does not have. The code is CrossOver 25.1.1's, which
+    26.3.0 has unchanged; hacks_init() is called right after 11.21's
+    server_init_process( data ) in start_main_thread(), before
+    msync_init(), as CrossOver 26.3.0 orders them.
+    10.15 has no msync (macfixes leaves it out there), so the call
+    goes right after server_init_process().
   Note: Sikarugir 10.0_8 ships it: ntdll.so has "WINE_SIMULATE_WRITECOPY",
     "Setting VPROT_COPIED."
 Origin: proton
@@ -39,13 +44,13 @@ Known issues: on Windows a page that was never written stays
 Uncertain: whether the current Battle.net launcher still needs it; which
  game Steam app 1608730 is.
 References: https://bugs.winehq.org/show_bug.cgi?id=55979 (the workaround)
-Expects before it: ntdll-msync (context)
+Expects before it: ntdll-vulkan-bundled-driver (context)
 
 diff --git a/dlls/ntdll/unix/loader.c b/dlls/ntdll/unix/loader.c
-index 0ac5de0..3681f42 100644
+index 2a2d8ae..74722d2 100644
 --- a/dlls/ntdll/unix/loader.c
 +++ b/dlls/ntdll/unix/loader.c
-@@ -1021,6 +1021,17 @@ static const unixlib_entry_t unix_call_funcs[] =
+@@ -1179,6 +1179,17 @@ static const unixlib_entry_t unix_call_funcs[] =
  };
  
  
@@ -63,21 +68,21 @@ index 0ac5de0..3681f42 100644
  #ifdef _WIN64
  
  static NTSTATUS wow64_load_so_dll( void *args ) { return STATUS_INVALID_IMAGE_FORMAT; }
-@@ -1860,6 +1871,7 @@ static void start_main_thread(void)
+@@ -1938,6 +1949,7 @@ static void start_main_thread(void)
      signal_alloc_thread( teb );
      dbg_init();
      startup_info_size = server_init_process();
 +    hacks_init();
-     msync_init();
-     esync_init();
      virtual_map_user_shared_data();
+     init_cpu_info();
+     init_files();
 diff --git a/dlls/ntdll/unix/unix_private.h b/dlls/ntdll/unix/unix_private.h
-index 088e3e6..5ac79d5 100644
+index 571e2c7..9c3370a 100644
 --- a/dlls/ntdll/unix/unix_private.h
 +++ b/dlls/ntdll/unix/unix_private.h
-@@ -190,6 +190,8 @@ extern SYSTEM_CPU_INFORMATION cpu_info;
- extern struct ldt_copy __wine_ldt_copy;
- #endif
+@@ -203,6 +203,8 @@ extern sigset_t server_block_set;
+ extern pthread_mutex_t fd_cache_mutex;
+ extern struct _KUSER_SHARED_DATA *user_shared_data;
  
 +extern BOOL simulate_writecopy;
 +
@@ -85,10 +90,10 @@ index 088e3e6..5ac79d5 100644
  extern void init_startup_info(void);
  extern void *create_startup_info( const UNICODE_STRING *nt_image, ULONG process_flags,
 diff --git a/dlls/ntdll/unix/virtual.c b/dlls/ntdll/unix/virtual.c
-index 0f5d875..ffe1762 100644
+index 485bca8..d560899 100644
 --- a/dlls/ntdll/unix/virtual.c
 +++ b/dlls/ntdll/unix/virtual.c
-@@ -122,6 +122,7 @@ struct file_view
+@@ -139,6 +139,7 @@ struct file_view
  #define VPROT_GUARD      0x10
  #define VPROT_COMMITTED  0x20
  #define VPROT_WRITEWATCH 0x40
@@ -96,7 +101,7 @@ index 0f5d875..ffe1762 100644
  /* per-mapping protection flags */
  #define VPROT_ARM64EC          0x0100  /* view may contain ARM64EC code */
  #define VPROT_SYSTEM           0x0200  /* system view (underlying mmap not under our control) */
-@@ -1119,7 +1120,8 @@ static const char *get_prot_str( BYTE prot )
+@@ -1338,7 +1339,8 @@ static const char *get_prot_str( BYTE prot )
      buffer[0] = (prot & VPROT_COMMITTED) ? 'c' : '-';
      buffer[1] = (prot & VPROT_GUARD) ? 'g' : ((prot & VPROT_WRITEWATCH) ? 'H' : '-');
      buffer[2] = (prot & VPROT_READ) ? 'r' : '-';
@@ -106,7 +111,7 @@ index 0f5d875..ffe1762 100644
      buffer[4] = (prot & VPROT_EXEC) ? 'x' : '-';
      buffer[5] = 0;
      return buffer;
-@@ -1646,7 +1648,11 @@ static NTSTATUS create_view( struct file_view **view_ret, void *base, size_t siz
+@@ -1874,7 +1876,11 @@ static NTSTATUS create_view( struct file_view **view_ret, void *base, size_t siz
   */
  static DWORD get_win32_prot( BYTE vprot, unsigned int map_prot )
  {
@@ -119,7 +124,7 @@ index 0f5d875..ffe1762 100644
      if (vprot & VPROT_GUARD) ret |= PAGE_GUARD;
      if (map_prot & SEC_NOCACHE) ret |= PAGE_NOCACHE;
      return ret;
-@@ -5013,6 +5019,16 @@ NTSTATUS WINAPI NtProtectVirtualMemory( HANDLE process, PVOID *addr_ptr, SIZE_T
+@@ -5428,6 +5434,16 @@ NTSTATUS WINAPI NtProtectVirtualMemory( HANDLE process, PVOID *addr_ptr, SIZE_T
          {
              old = get_win32_prot( vprot, view->protect );
              status = set_protection( view, base, size, new_prot );

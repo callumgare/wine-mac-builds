@@ -1,0 +1,233 @@
+SPDX-License-Identifier: LGPL-2.1-or-later
+Summary: Rosetta 2: switch between 32- and 64-bit code with lcall/lretq to avoid a race
+Category: cpu
+Kind: workaround
+Origin: crossover
+  Version: 26.3.0
+  CW-Hacks: 20760
+  URL: https://media.codeweavers.com/pub/crossover/source/crossover-sources-26.3.0.tar.gz
+  Files: dlls/wow64cpu/cpu.c
+  Note: identical to CrossOver 25.1.1's; applies to 11.21 as is. Sikarugir
+    10.0_8 ships it: wow64cpu.dll: "VirtualApple"; two lretq in its
+    disassembly
+  Changes: verbatim
+Upstream: declined (WineHQ bugs 60034 and 60494, closed as a Rosetta bug)
+Why: Under Rosetta 2, wow64cpu's far jump between 32- and 64-bit code
+ sometimes lands at the right address without switching mode, typically
+ after the program has rewritten code it already ran, and the thread
+ crashes at the start of syscall_32to64 (CrossOver's comment calls it a
+ SIGUSR1 race). Under Rosetta (CPU brand "VirtualApple"), switch with
+ lcall into 64-bit code and lretq back instead of ljmp. On arm64 builds
+ there's no Rosetta, and wow64cpu.dll isn't built.
+Programs: Iji: crashes in wow64cpu's 32-to-64-bit switch under Rosetta
+ (plain 11.21, fault at syscall_32to64); MSN Messenger 7.5, Resource
+ Hacker 5.2.8, UltraViewer's installer, wine-mono and Direct3D 9 programs
+ (WineHQ bugs 60034, 60281, 60494)
+Seen on: macOS 26.6.2 (M3 Pro, WineHQ bug 60034); macOS 15.5 (M1), macOS
+ 26.2 (M2) and macOS 27.0.1 (WineHQ bug 60494)
+Uncertain: bug 60494's reporter saw a push/lret variant (64-to-32 only)
+ still fail 3 of 12 runs; whether CrossOver's lcall in the 32-to-64
+ direction avoids the failure entirely isn't shown
+References: https://bugs.winehq.org/show_bug.cgi?id=60034,
+ https://bugs.winehq.org/show_bug.cgi?id=60494,
+ https://bugs.winehq.org/show_bug.cgi?id=60281
+No test: no crash in 12 attempts at provoking it on our Macs; bug 60034's
+ program passes with the patch, and wasn't run without it
+Status: 11.22: 2026-11-25: bug 60034's test program (500 rounds of
+ rewrite and call, Sleep(0) each) passes 6 of 6 on the 11.22 quick build
+ (macOS 26.7.2, M1 Max)
+
+diff --git a/dlls/wow64cpu/cpu.c b/dlls/wow64cpu/cpu.c
+--- a/dlls/wow64cpu/cpu.c
++++ b/dlls/wow64cpu/cpu.c
+@@ -40,10 +40,35 @@
+     DWORD addr;
+     WORD  cs;
+ };
++struct thunk_32to64_rosetta2_workaround
++{
++    BYTE  lcall;  /* call far, absolute indirect */
++    BYTE  modrm;  /* address=disp32, opcode=3 */
++    DWORD op;
++    DWORD addr;
++    WORD  cs;
++
++    BYTE add;
++    BYTE add_modrm;
++    BYTE add_op;
++
++    BYTE jmp;
++    BYTE jmp_modrm;
++    DWORD jmp_op;
++    ULONG64 jmp_addr;
++};
+ struct thunk_opcodes
+ {
+-    struct thunk_32to64 syscall_thunk;
+-    struct thunk_32to64 unix_thunk;
++    union
++    {
++        struct thunk_32to64 syscall_thunk;
++        struct thunk_32to64_rosetta2_workaround syscall_thunk_rosetta;
++    };
++    union
++    {
++        struct thunk_32to64 unix_thunk;
++        struct thunk_32to64_rosetta2_workaround unix_thunk_rosetta;
++    };
+ };
+ #pragma pack(pop)
+ 
+@@ -55,6 +80,19 @@
+ 
+ void **__wine_unix_call_dispatcher = NULL;
+ 
++BOOL use_rosetta2_workaround;
++
++static BOOL is_rosetta2(void)
++{
++    char buffer[64];
++    NTSTATUS status = NtQuerySystemInformation( SystemProcessorBrandString, buffer, sizeof(buffer), NULL );
++
++    if (status || !strstr( buffer, "VirtualApple" ))
++        return FALSE;
++
++    return TRUE;
++}
++
+ BOOL WINAPI DllMain( HINSTANCE inst, DWORD reason, void *reserved )
+ {
+     if (reason == DLL_PROCESS_ATTACH) LdrDisableThreadCalloutsForDll( inst );
+@@ -206,7 +244,21 @@
+                    "movl %edx,4(%rsp)\n\t"
+                    "movl 0xc4(%r13),%r14d\n\t"  /* context->Esp */
+                    "xchgq %r14,%rsp\n\t"
+-                   "ljmp *(%r14)\n"
++
++                   /* CW HACK 20760:
++                    * When running under Rosetta 2, use lretq instead of ljmp to work around a SIGUSR1 race condition.
++                    */
++                   "cmpl $0, " __ASM_NAME("use_rosetta2_workaround") "\n\t"
++                   "jne syscall_32to64_rosetta2_workaround\n\t"
++                   "ljmp *(%r14)\n\t"
++                   "syscall_32to64_rosetta2_workaround:\n\t"
++                   "subq $0x10,%rsp\n\t"
++                   "movl 4(%r14),%edx\n\t"
++                   "movq %rdx,0x8(%rsp)\n\t"
++                   "movl 0(%r14),%edx\n\t"
++                   "movq %rdx,(%rsp)\n\t"
++                   "lretq\n"
++
+                    ".Lsyscall_32to64_return:\n\t"
+                    "movq %rsp,%r14\n\t"
+                    "movl 0xa8(%r13),%edx\n\t"   /* context->Edx */
+@@ -264,9 +316,22 @@
+                    "movl %edx,4(%rsp)\n\t"
+                    "movl 0xc4(%r13),%r14d\n\t"  /* context->Esp */
+                    "xchgq %r14,%rsp\n\t"
+-                   "ljmp *(%r14)" )
+ 
++                   /* CW HACK 20760:
++                    * When running under Rosetta 2, use lretq instead of ljmp to work around a SIGUSR1 race condition.
++                    */
++                   "cmpl $0, " __ASM_NAME("use_rosetta2_workaround") "\n\t"
++                   "jne unix_call_32to64_rosetta2_workaround\n\t"
++                   "ljmp *(%r14)\n\t"
++                   "unix_call_32to64_rosetta2_workaround:\n\t"
++                   "subq $0x10,%rsp\n\t"
++                   "movl 4(%r14),%edx\n\t"
++                   "movq %rdx,0x8(%rsp)\n\t"
++                   "movl 0(%r14),%edx\n\t"
++                   "movq %rdx,(%rsp)\n\t"
++                   "lretq" )
+ 
++
+ /**********************************************************************
+  *           BTCpuSimulate  (wow64cpu.@)
+  */
+@@ -310,6 +375,8 @@
+ 
+     wow64info->CpuFlags |= WOW64_CPUFLAGS_MSFT64;
+ 
++    use_rosetta2_workaround = is_rosetta2();
++
+     LdrGetDllHandle( NULL, 0, &str, &module );
+     p__wine_unix_call_dispatcher = RtlFindExportedRoutineByName( module, "__wine_unix_call_dispatcher" );
+     __wine_unix_call_dispatcher = *p__wine_unix_call_dispatcher;
+@@ -319,18 +386,66 @@
+     ds64_sel = context.SegDs;
+     fs32_sel = context.SegFs;
+ 
+-    thunk->syscall_thunk.ljmp  = 0xff;
+-    thunk->syscall_thunk.modrm = 0x2d;
+-    thunk->syscall_thunk.op    = PtrToUlong( &thunk->syscall_thunk.addr );
+-    thunk->syscall_thunk.addr  = PtrToUlong( syscall_32to64 );
+-    thunk->syscall_thunk.cs    = cs64_sel;
++    /* CW HACK 20760 */
++    if (use_rosetta2_workaround)
++    {
++        thunk->syscall_thunk_rosetta.lcall     = 0xff;
++        thunk->syscall_thunk_rosetta.modrm     = 0x1d;
++        thunk->syscall_thunk_rosetta.op        = PtrToUlong( &thunk->syscall_thunk_rosetta.addr );
++        thunk->syscall_thunk_rosetta.addr      = PtrToUlong( &thunk->syscall_thunk_rosetta.add );
++        thunk->syscall_thunk_rosetta.cs        = cs64_sel;
+ 
+-    thunk->unix_thunk.ljmp  = 0xff;
+-    thunk->unix_thunk.modrm = 0x2d;
+-    thunk->unix_thunk.op    = PtrToUlong( &thunk->unix_thunk.addr );
+-    thunk->unix_thunk.addr  = PtrToUlong( unix_call_32to64 );
+-    thunk->unix_thunk.cs    = cs64_sel;
++        /* We are now in 64-bit. */
++        /* add $0x08,%esp to remove the addr/segment pushed on the stack by the lcall */
++        thunk->syscall_thunk_rosetta.add       = 0x83;
++        thunk->syscall_thunk_rosetta.add_modrm = 0xc4;
++        thunk->syscall_thunk_rosetta.add_op    = 0x08;
+ 
++        /* jmp to syscall_32to64 */
++        thunk->syscall_thunk_rosetta.jmp       = 0xff;
++        thunk->syscall_thunk_rosetta.jmp_modrm = 0x25;
++        thunk->syscall_thunk_rosetta.jmp_op    = 0x00;
++        thunk->syscall_thunk_rosetta.jmp_addr  = PtrToUlong( syscall_32to64 );
++    }
++    else
++    {
++        thunk->syscall_thunk.ljmp  = 0xff;
++        thunk->syscall_thunk.modrm = 0x2d;
++        thunk->syscall_thunk.op    = PtrToUlong( &thunk->syscall_thunk.addr );
++        thunk->syscall_thunk.addr  = PtrToUlong( syscall_32to64 );
++        thunk->syscall_thunk.cs    = cs64_sel;
++    }
++
++    /* CW HACK 20760 */
++    if (use_rosetta2_workaround)
++    {
++        thunk->unix_thunk_rosetta.lcall     = 0xff;
++        thunk->unix_thunk_rosetta.modrm     = 0x1d;
++        thunk->unix_thunk_rosetta.op        = PtrToUlong( &thunk->unix_thunk_rosetta.addr );
++        thunk->unix_thunk_rosetta.addr      = PtrToUlong( &thunk->unix_thunk_rosetta.add );
++        thunk->unix_thunk_rosetta.cs        = cs64_sel;
++
++        /* We are now in 64-bit. */
++        /* add $0x08,%esp to remove the addr/segment pushed on the stack by the lcall */
++        thunk->unix_thunk_rosetta.add       = 0x83;
++        thunk->unix_thunk_rosetta.add_modrm = 0xc4;
++        thunk->unix_thunk_rosetta.add_op    = 0x08;
++
++        /* jmp to unix_call_32to64 */
++        thunk->unix_thunk_rosetta.jmp       = 0xff;
++        thunk->unix_thunk_rosetta.jmp_modrm = 0x25;
++        thunk->unix_thunk_rosetta.jmp_op    = 0x00;
++        thunk->unix_thunk_rosetta.jmp_addr  = PtrToUlong( unix_call_32to64 );
++    }
++    else
++    {
++        thunk->unix_thunk.ljmp  = 0xff;
++        thunk->unix_thunk.modrm = 0x2d;
++        thunk->unix_thunk.op    = PtrToUlong( &thunk->unix_thunk.addr );
++        thunk->unix_thunk.addr  = PtrToUlong( unix_call_32to64 );
++        thunk->unix_thunk.cs    = cs64_sel;
++    }
++
+     NtProtectVirtualMemory( GetCurrentProcess(), (void **)&thunk, &size, PAGE_EXECUTE_READ, &old_prot );
+     return STATUS_SUCCESS;
+ }
