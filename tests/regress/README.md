@@ -44,6 +44,7 @@ bundles, as `<component>:<patch>`.
 | `smc-rwx` | `ntdll-write-fault-wx-retry` | rewriting code in a PAGE_EXECUTE_READWRITE page after running it crashes or hangs a 32-bit program |
 | `softice-probe` | `ntdll-skip-9x-debugger-probes` | Armadillo's 9x SoftICE probes (int 68h, int 41h) fault, and its debugged child stalls (Big Fish games) |
 | `tls-expansion-gs` | `ntdll-preallocate-tls-expansion` | %gs:0x1780 (TLS expansion slots) is NULL, unlike CrossOver, for code that reads TLS through %gs |
+| `veh-null-storm` | `ntdll-rosetta-fault-at-signal-delivery` | handled null reads (Mono's null checks) while another thread suspends the faulting one: Rosetta delivers the fault on top of the suspend's signal frame, and Wine killed the thread ("nested exception on signal stack"; Key Fairy with a controller connected) |
 | `wow64-teb-peb-high` | `ntdll-wow64-teb-top-down` | Wine 11.18+ puts a 32-bit process's TEB and PEB low in memory; Armadillo can't unpack |
 | **System and programs** | | |
 | `abandoned-mutex` | `server-keep-abandoned-mutex-alive` | on 10.0 without msync or esync, a thread waiting on a mutex whose last handle was closed, when the owner exits: wineserver frees the mutex while waking the waiter and crashes, taking every program in the prefix with it |
