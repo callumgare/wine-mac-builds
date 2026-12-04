@@ -27,7 +27,10 @@ Uncertain: whether x86_64 builds (bin/wine under Rosetta 2) raise the
  own A record get one of them either way)
 No test: needs a Mac whose host name ends in .local and a GUI session to
  raise the Local Network prompt in (a Tart guest has both)
-Status: 11.23: 2026-12-05: written; not yet in a build
+Status: 11.23: 2026-12-05: arm64 VM builds in a macOS 27.2 guest named
+ <name>.local, with the prompt left unanswered: without the patch (plain
+ wine), wineboot took 115 s and each later smoke probe 49-55 s; with it
+ (macfixes), wineboot 62 s and each probe 1-8 s. One build each
 
 diff --git a/dlls/dnsapi/libresolv.c b/dlls/dnsapi/libresolv.c
 index dd9b32d..bee04aa 100644

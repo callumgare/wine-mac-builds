@@ -1,0 +1,2 @@
+# SPDX-License-Identifier: LGPL-2.1-or-later
+known_issues = ["macos-arm64: on a Mac whose name ends in `.local` (the default), a new Wine session can raise macOS's Local Network prompt, and each new Wine process waits about 50 s while it goes unanswered (wineboot looks up the Mac's own name, which macOS resolves with multicast DNS). Seen in a macOS 27.2 VM; not yet checked on a Mac's own session. Fixed in macfixes by `dnsapi-local-hostname-no-mdns`, from the next 11.23 build."]
