@@ -157,7 +157,12 @@ the full review of every patch (2026-11-25) found missing at least once.
   needed.
 - **Changing a patch on one version.** `tools/patch split <name>
   <version>` gives that version its own copy. Change it, build, confirm,
-  then port it to the others and merge copies that come out the same.
+  then port it to the newer versions and merge copies that come out the
+  same.
+- **A new patch.** Write it for the version where the problem was seen
+  and port it only to newer versions. Don't backport it to older ones
+  unless the user asks or there's a specific reason, given in the commit
+  message.
 - **Dropping or changing a patch others build on.** Run `tools/patch
   refresh <flavour> <version>` for each version, so the later copies apply
   at fuzz 0 again: builds apply at fuzz 0, and CI fails on a copy that

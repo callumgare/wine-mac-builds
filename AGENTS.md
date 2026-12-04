@@ -152,8 +152,11 @@ projects.
    says what qualifies). A change to an existing patch that covers several
    versions: `tools/patch split <name> <version>` first gives that version
    its own copy.
-   Port it to the other versions once it's confirmed (the regression suite
-   plus the run that showed the bug). A port that applies can still fail to
+   Port it to any newer versions the flavour lists once it's confirmed (the
+   regression suite plus the run that showed the bug). Don't backport new
+   patches to older versions unless the user asks for it or there's a
+   specific reason (say what it is in the commit message); later Wine
+   versions get the patch from `tools/pin`. A port that applies can still fail to
    compile: Wine's own APIs change between versions (10.0's
    `NtSetLdtEntries` takes two `LDT_ENTRY` values, 11.x's six `ULONG`s). So
    compile the changed files before queueing the build. For PE files,
