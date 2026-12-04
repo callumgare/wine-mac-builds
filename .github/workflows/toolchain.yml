@@ -7,6 +7,13 @@
 # toolchains/<id>.sh. Not a GitHub release, so the releases page only lists
 # Wine builds.
 #
+# With prebuilt, it builds nothing: it publishes the archive and sources
+# already built on the self-hosted Mac outside a VM (./wmb toolchain <id>
+# --archive), which must be in ~/wmb-runner/prebuilt/ there. These aren't
+# attested, since this run didn't build them; toolchains/<id>.sh says where
+# they were built. For a toolchain no image can build yet (20261203, arm64:
+# the macOS 27 Xcode image is untried).
+#
 # Manual only; never on pull requests, whose code the self-hosted runner
 # must never run.
 
@@ -18,6 +25,10 @@ on:
       id:
         description: Toolchain id (toolchains/<id>.sh)
         required: true
+      prebuilt:
+        description: Publish the archive in ~/wmb-runner/prebuilt/ instead of building
+        type: boolean
+        default: false
 
 permissions: {}
 
@@ -39,6 +50,7 @@ jobs:
           persist-credentials: false
 
       - name: Build in a fresh VM
+        if: ${{ !inputs.prebuilt }}
         run: |
           [[ -f "toolchains/$ID.sh" ]] || { echo "::error::no toolchains/$ID.sh"; exit 1; }
           arch="$(bash -c 'source "toolchains/$1.sh"; echo "${TOOLCHAIN_ARCH:-x86_64}"' _ "$ID")"
@@ -52,11 +64,21 @@ jobs:
           mv "$out/$name".tar.xz "$out/$name"-sources.tar.xz dist/
           (cd dist && shasum -a 256 ./*.tar.xz | sed 's| \./| |' > "$name.SHA256SUMS" && cat "$name.SHA256SUMS")
 
+      - name: Take the prebuilt archive
+        if: ${{ inputs.prebuilt }}
+        run: |
+          [[ -f "toolchains/$ID.sh" ]] || { echo "::error::no toolchains/$ID.sh"; exit 1; }
+          arch="$(bash -c 'source "toolchains/$1.sh"; echo "${TOOLCHAIN_ARCH:-x86_64}"' _ "$ID")"
+          name="toolchain-$ID-macos-$arch"
+          rm -rf dist; mkdir dist
+          cp "$HOME/wmb-runner/prebuilt/$name".tar.xz "$HOME/wmb-runner/prebuilt/$name"-sources.tar.xz dist/
+          (cd dist && shasum -a 256 ./*.tar.xz | sed 's| \./| |' > "$name.SHA256SUMS" && cat "$name.SHA256SUMS")
+
       # A cancelled or timed-out step leaves vm.sh running (the runner
       # doesn't stop it), and with it the VM. SIGTERM runs vm.sh's cleanup,
       # which shuts the VM down and deletes it.
       - name: Stop the VM if the build didn't finish
-        if: always()
+        if: ${{ always() && !inputs.prebuilt }}
         timeout-minutes: 5
         run: |
           pid="$(cat "$RUNNER_TEMP/vm.pid" 2>/dev/null)" || exit 0
@@ -105,6 +127,7 @@ jobs:
         run: sha256sum -c ./*.SHA256SUMS
 
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        if: ${{ !inputs.prebuilt }}
         with:
           subject-path: dist/*.tar.xz
 
@@ -116,7 +139,10 @@ jobs:
         working-directory: dist
         env:
           GH_TOKEN: ${{ github.token }}
+          PREBUILT: ${{ inputs.prebuilt }}
         run: |
+          how="Built by run $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID."
+          [[ $PREBUILT == true ]] && how="Built outside a VM, as toolchains/$ID.sh says; published by run $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID."
           ref="ghcr.io/${GITHUB_REPOSITORY,,}/toolchain:$ID"
           echo "$GH_TOKEN" | oras login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           if oras manifest fetch "$ref" >/dev/null 2>&1; then
@@ -127,7 +153,7 @@ jobs:
             --artifact-type application/vnd.wmb.toolchain.v1 \
             --annotation "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
             --annotation "org.opencontainers.image.revision=$GITHUB_SHA" \
-            --annotation "org.opencontainers.image.description=Toolchain $ID: see toolchains/$ID.sh. Built by run $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID." \
+            --annotation "org.opencontainers.image.description=Toolchain $ID: see toolchains/$ID.sh. $how" \
             "$NAME.tar.xz:application/x-xz" \
             "$NAME-sources.tar.xz:application/x-xz" \
             "$NAME.SHA256SUMS:text/plain"
