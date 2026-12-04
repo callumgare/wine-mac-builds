@@ -44,6 +44,8 @@ Status: 11.23: 2026-12-04: swapped into an 11.23 quick build:
  11.23: 2026-12-04: Key Fairy (Unity, Mono, DXMT) with a DS4 on USB, meeka's
  console, macOS 27.2: 4 of 4 runs of 240 s survived with no err: lines;
  build1 without it died after 23 s (nested exception on signal stack).
+ 11.23: 2026-12-04: in wine-macfixes-11.23-build3 (x86_64), the same Key
+ Fairy runs: 4 of 4 survived 240 s, no nested exception (Second Chance).
 
 diff --git a/dlls/ntdll/unix/signal_x86_64.c b/dlls/ntdll/unix/signal_x86_64.c
 --- a/dlls/ntdll/unix/signal_x86_64.c
