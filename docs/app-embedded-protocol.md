@@ -155,6 +155,24 @@ calls `glFinish`, sends `view_frame_ready` and moves to the next free
 surface. Win32u, opengl32 and wined3d are unchanged. A fence and a waiting
 thread may replace `glFinish` later if a program needs it.
 
+**Metal (view layers).** A host that sets `WMH_FEATURE_VIEW_LAYERS` takes
+`view_layer`. When a program makes a Metal view on a client surface (DXMT,
+MoltenVK and so Vulkan, DXVK and vkd3d), the driver gives it a
+`CAMetalLayer` of its own, exports it with a Core Animation context
+(`CAContext`, made on the process's window server connection) and sends
+the context id in `view_layer`. The program draws into that layer; no
+surfaces pass for the view. The host shows the context with a
+`CALayerHost` in the view's frame, above the window's picture and above
+views created before it, clipped to the content area, and hides it while
+the view is hidden. The remote layer's bounds are the view frame's size in
+the protocol's space, with `contents_scale` 2 in RetinaMode, so the host
+scales the `CALayerHost` as it scales the window's picture. A later
+`view_layer` for the view replaces the context; one with context 0, a
+`view_destroy` or the end of the connection ends it. When the process
+exits, its contexts go with it and the `CALayerHost` shows nothing.
+`WINEMAC_HOST_NO_VIEW_LAYERS=1` in Wine's environment keeps the driver
+from offering the feature, for testing a host without it.
+
 **GDI.** Window surfaces are already IOSurfaces in Wine 11
 (`dlls/winemac.drv/surface.c`). Each present sends `window_frame_ready` with
 the surface and its dirty rect. With two surfaces, the one the driver moves
@@ -187,6 +205,7 @@ yet; in host mode the driver does nothing for them.
 | `focus_rejected` | `window_rejected_focus` | done | |
 | `view_create`, `view_destroy`, `view_frame`, `view_hidden` | `create_view`, `dispose_view`, `set_view_frame`, `set_view_hidden` | done | an OpenGL region of a window: a layer over the window's picture |
 | `view_frame_ready` | `flush_opengl_context` | done | surface id, its width and height |
+| `view_layer` | `view_create_metal_view`, `view_release_metal_view` | done (needs `WMH_FEATURE_VIEW_LAYERS`) | a Core Animation context id for the view (0: none) and its contents scale; see Metal |
 | `surface_add`, `surface_remove` | | done | see Surfaces |
 | `cursor_set` | `set_cursor` | done | hidden, a system cursor name, or an image (IOSurface) with its hot spot |
 | `cursor_warp` | `set_cursor_position` | done | the host decides whether to move the real pointer |
@@ -286,11 +305,12 @@ pumping messages.
 
 ## Not in version 1
 
-- Metal and Vulkan (`create_metal_device`, the Metal view, swapchain and
-  remote layer functions): Vulkan, DXVK and D3DMetal. Host mode refuses to
-  attach a Metal view to a host window, so such a program shows nothing in
-  the host; use Wine's own Direct3D (wined3d over OpenGL), which host mode
-  supports.
+- Metal without `WMH_FEATURE_VIEW_LAYERS`: a host that doesn't set it
+  shows nothing for Metal and Vulkan views. With it, Metal views on client
+  surfaces go to the host as view layers. Not covered either way:
+  D3DMetal's present notification (`CLIENT_SURFACE_PRESENTED` needs the
+  view in a window) and cross-process child windows' remote layers
+  (`create_remote_layer`).
 - Windows whose owner is in another process.
 - The messages marked "planned" in the tables.
 

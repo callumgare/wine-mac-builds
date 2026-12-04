@@ -329,6 +329,7 @@ int main(int argc, char **argv)
         {
             struct wmh_hello *h = pl;
             struct wmh_hello_reply r = { WMH_PROTOCOL_VERSION, WMH_FEATURE_GDI_SURFACES | WMH_FEATURE_INPUT | WMH_FEATURE_GL_VIEWS | WMH_FEATURE_CURSOR };
+            if (!getenv("WMH_TESTHOST_NO_LAYERS")) r.features |= WMH_FEATURE_VIEW_LAYERS & h->features;
             c = &conns[nconns++];
             c->driver = port;
             c->pid = h->pid;
@@ -427,6 +428,12 @@ int main(int argc, char **argv)
             if (f->surface < MAXW && c->surfaces[f->surface] && f->view < MAXW && c->view_frames[f->view] % 10 == 1)
                 save_png(c, "view", f->view, c->surfaces[f->surface], f->flags & WMH_SURFACE_BOTTOM_UP);
             send_to(c->driver, WMH_KIND_SURFACE_RELEASE, &r, sizeof(r), 0, 0);
+            break; }
+        case WMH_KIND_VIEW_LAYER: {
+            /* Shown only by a real host (a CALayerHost); show-layer <context>
+               displays one while this runs. */
+            struct wmh_view_layer *v = pl;
+            printf("host: %s view_layer %u context %u scale %.0f\n", c->exe, v->view, v->context, v->contents_scale);
             break; }
         case WMH_KIND_CURSOR_SET: {
             struct wmh_cursor_set *cs = pl;

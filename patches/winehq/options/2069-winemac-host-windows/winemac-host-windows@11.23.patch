@@ -31,7 +31,12 @@ Why: An app that embeds Wine wants a program's windows inside its own
  the driver hands out, to an FBO on an IOSurface from the view's pool;
  each present finishes, sends the surface (bottom-up) and points the FBO
  at a free one. Win32u, opengl32 and wined3d are unchanged. The context
- is kept current with no view attached. The cursor goes to the host too:
+ is kept current with no view attached. Metal views on client surfaces
+ (DXMT, and Vulkan through MoltenVK: DXVK, vkd3d) go to a host that takes
+ view layers (WMH_FEATURE_VIEW_LAYERS) as a CAMetalLayer of their own,
+ exported with a Core Animation context whose id view_layer sends; the
+ host shows it with a CALayerHost. WINEMAC_HOST_NO_VIEW_LAYERS=1 keeps the
+ driver from offering that. The cursor goes to the host too:
  a system cursor by its NSCursor name, an image as an IOSurface (the
  first frame of an animated one), hidden; SetCursorPos and ClipCursor are
  passed on, and the cursor position is the last one the host reported.
@@ -44,7 +49,8 @@ Why: An app that embeds Wine wants a program's windows inside its own
  resent.
  If the host's connection fails (it goes away, or a receive fails), the
  program is asked to quit.
- Covered: the handshake, windows, GDI surfaces, OpenGL views, cursor,
+ Covered: the handshake, windows, GDI surfaces, OpenGL views, Metal view
+ layers, cursor,
  size limits, WM_SIZING, keys, mouse, focus, close and quit; displays_get is
  winemac-host-displays.
 Programs: Second Chance (an app that embeds Wine): shows a program inside
@@ -62,9 +68,9 @@ Risk: opens a Mach connection to the bootstrap service WINEMAC_HOST_SERVICE
  user that holds that name gets them (it already runs as the user). It's
  on when the prefix has HostWindows (which any program in the prefix can
  write) and the environment Wine starts in names the service.
-Known issues: Metal and Vulkan aren't covered: no Metal view is attached,
- so programs drawing through DXVK, vkd3d, D3DMetal or Vulkan show nothing
- in the host. Not done yet: animated cursors (the first frame is sent),
+Known issues: with a host that doesn't take view layers, Metal and Vulkan
+ views show nothing. D3DMetal's present notification and cross-process
+ child windows' remote layers aren't passed on in host mode. Not done yet: animated cursors (the first frame is sent),
  window shape and alpha, and window_get_frame as a
  call (the driver keeps the frame it last set or the host last reported).
  Windows of other processes as owners aren't supported (protocol v1). The
@@ -279,10 +285,10 @@ index 0000000..46122e4
 +extern int host_clip_cursor(CGRect rect);
 diff --git a/dlls/winemac.drv/cocoa_host.m b/dlls/winemac.drv/cocoa_host.m
 new file mode 100644
-index 0000000..1b094da
+index 0000000..d690b78
 --- /dev/null
 +++ b/dlls/winemac.drv/cocoa_host.m
-@@ -0,0 +1,1470 @@
+@@ -0,0 +1,1590 @@
 +/*
 + * MACDRV host mode: windows shown by another, native application
 + *
@@ -305,6 +311,7 @@ index 0000000..1b094da
 +#include <pthread.h>
 +#include <sys/time.h>
 +#import <IOSurface/IOSurfaceRef.h>
++#import <QuartzCore/QuartzCore.h>
 +
 +#import "cocoa_app.h"
 +#import "cocoa_event.h"
@@ -314,6 +321,17 @@ index 0000000..1b094da
 +#pragma GCC diagnostic ignored "-Wdeclaration-after-statement"
 +
 +WINE_DEFAULT_DEBUG_CHANNEL(macdrv);
++
++/* Core Animation's private cross-process contexts, as cocoa_window.m
++ * declares them for CAContextSwapChain. */
++typedef uint32_t CGSConnectionID;
++extern CGSConnectionID CGSMainConnectionID(void);
++
++@interface CAContext : NSObject
+++ (id) contextWithCGSConnection:(CGSConnectionID)connection options:(NSDictionary*)options;
++@property(readonly) uint32_t contextId;
++@property(retain) CALayer* layer;
++@end
 +
 +bool host_mode = false;
 +
@@ -385,6 +403,8 @@ index 0000000..1b094da
 +    uint32_t        sent_window;    /* the last view_frame and view_hidden sent */
 +    CGRect          sent_frame;
 +    int             sent_hidden;    /* -1: none yet */
++    CALayer        *layer;          /* view_layer: the exported layer, or nil (main thread) */
++    CAContext      *layer_context;
 +}
 +@end
 +
@@ -392,6 +412,8 @@ index 0000000..1b094da
 +    - (void) dealloc
 +    {
 +        [surfaces release];
++        [layer release];
++        [layer_context release];
 +        [super dealloc];
 +    }
 +@end
@@ -1088,6 +1110,10 @@ index 0000000..1b094da
 +    memset(&hello, 0, sizeof(hello));
 +    hello.protocol_version = WMH_PROTOCOL_VERSION;
 +    hello.features = WMH_FEATURE_GDI_SURFACES | WMH_FEATURE_INPUT | WMH_FEATURE_GL_VIEWS | WMH_FEATURE_CURSOR;
++    /* WINEMAC_HOST_NO_VIEW_LAYERS=1: don't offer view_layer, for hosts testing
++       without it (Metal and Vulkan then show nothing, as before). */
++    if (!getenv("WINEMAC_HOST_NO_VIEW_LAYERS") || !atoi(getenv("WINEMAC_HOST_NO_VIEW_LAYERS")))
++        hello.features |= WMH_FEATURE_VIEW_LAYERS;
 +    hello.pid = getpid();
 +    strlcpy(hello.exe_name, exe_name ? exe_name : "", sizeof(hello.exe_name));
 +    if (!host_send_port(WMH_KIND_HELLO, driver_port, MACH_MSG_TYPE_MAKE_SEND, &hello, sizeof(hello)))
@@ -1539,18 +1565,109 @@ index 0000000..1b094da
 +void macdrv_host_view_destroy(unsigned int vid)
 +{
 +    struct wmh_view_ref msg = { vid, 0 };
++    struct wmh_view_layer layer_msg;
 +    WineHostView *view;
++    CAContext *context = nil;
++    CALayer *layer = nil;
 +
 +    if (!vid) return;
 +    pthread_mutex_lock(&host_lock);
 +    if ((view = view_for_id(vid)))
 +    {
 +        remove_pool(view->surfaces);
++        context = view->layer_context;
++        layer = view->layer;
++        view->layer_context = nil;
++        view->layer = nil;
 +        [views_by_id removeObjectForKey:@(vid)];
 +        pthread_cond_broadcast(&surface_released);
 +    }
 +    pthread_mutex_unlock(&host_lock);
++    if (context)
++    {
++        memset(&layer_msg, 0, sizeof(layer_msg));
++        layer_msg.view = vid;
++        host_send(WMH_KIND_VIEW_LAYER, &layer_msg, sizeof(layer_msg));
++        dispatch_async(dispatch_get_main_queue(), ^{
++            [context setLayer:nil];
++            [context release];
++            [layer release];
++        });
++    }
 +    host_send(WMH_KIND_VIEW_DESTROY, &msg, sizeof(msg));
++}
++
++/* Whether the host takes view_layer (and WINEMAC_HOST_NO_VIEW_LAYERS didn't
++   keep it from being offered). */
++bool macdrv_host_view_layers_enabled(void)
++{
++    return host_mode && (host_features & WMH_FEATURE_VIEW_LAYERS);
++}
++
++static void set_layer_bounds(CALayer *layer, CGRect frame)
++{
++    /* main thread */
++    [CATransaction begin];
++    [CATransaction setDisableActions:YES];
++    layer.anchorPoint = CGPointZero;
++    layer.position = CGPointZero;
++    layer.bounds = CGRectMake(0, 0, frame.size.width, frame.size.height);
++    [CATransaction commit];
++}
++
++/* Main thread. The view's picture is now layer (a CAMetalLayer that DXMT,
++   D3DMetal or MoltenVK draws into), shown by the host through a CAContext;
++   nil ends that. */
++void macdrv_host_view_set_layer(unsigned int vid, CAMetalLayer *layer)
++{
++    struct wmh_view_layer msg;
++    WineHostView *view;
++    CAContext *old_context = nil, *context = nil;
++    CALayer *old_layer = nil;
++    CGRect frame = CGRectZero;
++
++    if (!vid || !macdrv_host_view_layers_enabled()) return;
++
++    if (layer)
++    {
++        context = [[CAContext contextWithCGSConnection:CGSMainConnectionID() options:[NSDictionary dictionary]] retain];
++        if (!context || !context.contextId)
++        {
++            ERR("host: can't make a Core Animation context for view %u\n", vid);
++            [context release];
++            return;
++        }
++    }
++
++    pthread_mutex_lock(&host_lock);
++    if (!(view = view_for_id(vid)))
++    {
++        pthread_mutex_unlock(&host_lock);
++        [context release];
++        return;
++    }
++    old_context = view->layer_context;
++    old_layer = view->layer;
++    view->layer_context = context;
++    view->layer = [layer retain];
++    frame = view->sent_frame;
++    pthread_mutex_unlock(&host_lock);
++
++    [old_context setLayer:nil];
++    [old_context release];
++    [old_layer release];
++
++    memset(&msg, 0, sizeof(msg));
++    msg.view = vid;
++    if (layer)
++    {
++        set_layer_bounds(layer, frame);
++        context.layer = layer;
++        msg.context = context.contextId;
++        msg.contents_scale = layer.contentsScale;
++    }
++    TRACE("host: view %u: layer %p, context %u\n", vid, layer, msg.context);
++    host_send(WMH_KIND_VIEW_LAYER, &msg, sizeof(msg));
 +}
 +
 +/* frame: in the window's content area, in the protocol's space (the units
@@ -1572,6 +1689,15 @@ index 0000000..1b094da
 +        same = view->sent_window == msg.window && CGRectEqualToRect(view->sent_frame, frame);
 +        view->sent_window = msg.window;
 +        view->sent_frame = frame;
++        if (!same && view->layer)
++        {
++            /* the remote layer stays the view frame's size */
++            CALayer *layer = [view->layer retain];
++            dispatch_async(dispatch_get_main_queue(), ^{
++                set_layer_bounds(layer, frame);
++                [layer release];
++            });
++        }
 +    }
 +    pthread_mutex_unlock(&host_lock);
 +    if (!same) host_send(WMH_KIND_VIEW_FRAME, &msg, sizeof(msg));
@@ -1754,7 +1880,7 @@ index 0000000..1b094da
 +    return host_send(WMH_KIND_CURSOR_CLIP, &msg, sizeof(msg));
 +}
 diff --git a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
-index a02c75a..0a561da 100644
+index a02c75a..fcfb679 100644
 --- a/dlls/winemac.drv/cocoa_window.m
 +++ b/dlls/winemac.drv/cocoa_window.m
 @@ -30,6 +30,7 @@
@@ -1765,7 +1891,64 @@ index a02c75a..0a561da 100644
  #import "cocoa_event.h"
  #import "cocoa_opengl.h"
  #import "d3dmetal_objc.h" /* CW HACK 22435 */
-@@ -3115,6 +3116,8 @@ - (BOOL) wantsPeriodicDraggingUpdates
+@@ -237,6 +238,9 @@ @interface WineBaseView : NSView
+ @interface WineMetalView : WineBaseView
+ {
+     id<MTLDevice> _device;
++@public
++    CAMetalLayer *_hostLayer;   /* host mode: the layer the host shows (view_layer) */
++    unsigned int _hostView;
+ }
+ 
+     - (id) initWithFrame:(NSRect)frame device:(id<MTLDevice>)device;
+@@ -266,6 +270,7 @@ @interface WineContentView : WineBaseView <NSTextInput, NSViewLayerContentScaleD
+     NSMutableDictionary<NSNumber*, CALayerHost*>* _caLayerHosts;
+ 
+ @public void *d3dmetal_client_surface;   /* CW HACK 22435 */
++@public unsigned int host_view;   /* host mode: the client surface's host view, or 0 */
+ }
+ 
+ @property (readonly, nonatomic) BOOL everHadGLContext;
+@@ -606,6 +611,22 @@ - (WineMetalView*) newMetalViewWithDevice:(id<MTLDevice>)device
+         [self addSubview:view positioned:NSWindowBelow relativeTo:nil];
+         _metalView = view;
+ 
++        /* Host mode: the view isn't in any window, so the program draws
++           into a layer of its own that the host shows (view_layer). */
++        if (host_view && macdrv_host_view_layers_enabled())
++        {
++            CAMetalLayer *layer = [[CAMetalLayer alloc] init];
++            layer.device = device;
++            layer.framebufferOnly = YES;
++            layer.magnificationFilter = kCAFilterNearest;
++            layer.backgroundColor = CGColorGetConstantColor(kCGColorBlack);
++            layer.contentsScale = retina_on ? 2.0 : 1.0;
++            layer.bounds = NSRectToCGRect([self bounds]);
++            view->_hostLayer = layer;
++            view->_hostView = host_view;
++            macdrv_host_view_set_layer(host_view, layer);
++        }
++
+         [(WineWindow*)self.window windowDidDrawContent];
+ 
+         return _metalView;
+@@ -871,6 +892,7 @@ - (id) initWithFrame:(NSRect)frame device:(id<MTLDevice>)device
+ 
+     - (void) dealloc
+     {
++        [_hostLayer release];
+         [_device release];
+         [super dealloc];
+     }
+@@ -878,6 +900,7 @@ - (void) dealloc
+     - (void) setRetinaMode:(BOOL)mode
+     {
+         self.layer.contentsScale = mode ? 2.0 : 1.0;
++        _hostLayer.contentsScale = mode ? 2.0 : 1.0;
+         [super setRetinaMode:mode];
+     }
+ 
+@@ -3115,6 +3138,8 @@ - (BOOL) wantsPeriodicDraggingUpdates
  {
      __block WineWindow* window;
  
@@ -1774,7 +1957,7 @@ index a02c75a..0a561da 100644
      OnMainThread(^{
          window = [[WineWindow createWindowWithFeatures:wf
                                             windowFrame:NSRectFromCGRect(cgrect_mac_from_win(frame))
-@@ -3132,6 +3135,7 @@ - (BOOL) wantsPeriodicDraggingUpdates
+@@ -3132,6 +3157,7 @@ - (BOOL) wantsPeriodicDraggingUpdates
   */
  void macdrv_destroy_cocoa_window(WineWindow *window)
  {
@@ -1782,7 +1965,7 @@ index a02c75a..0a561da 100644
  @autoreleasepool
  {
      OnMainThread(^{
-@@ -3151,6 +3155,7 @@ void macdrv_destroy_cocoa_window(WineWindow *window)
+@@ -3151,6 +3177,7 @@ void macdrv_destroy_cocoa_window(WineWindow *window)
   */
  void* macdrv_get_window_hwnd(WineWindow *window)
  {
@@ -1790,7 +1973,7 @@ index a02c75a..0a561da 100644
      return window.hwnd;
  }
  
-@@ -3162,6 +3167,7 @@ void macdrv_destroy_cocoa_window(WineWindow *window)
+@@ -3162,6 +3189,7 @@ void macdrv_destroy_cocoa_window(WineWindow *window)
  void macdrv_set_cocoa_window_features(WineWindow *window,
          const struct macdrv_window_features* wf)
  {
@@ -1798,7 +1981,7 @@ index a02c75a..0a561da 100644
      OnMainThread(^{
          [window setWindowFeatures:wf];
      });
-@@ -3175,6 +3181,7 @@ void macdrv_set_cocoa_window_features(WineWindow *window,
+@@ -3175,6 +3203,7 @@ void macdrv_set_cocoa_window_features(WineWindow *window,
  void macdrv_set_cocoa_window_state(WineWindow *window,
          const struct macdrv_window_state* state)
  {
@@ -1806,7 +1989,7 @@ index a02c75a..0a561da 100644
      OnMainThread(^{
          [window setMacDrvState:state];
      });
-@@ -3188,6 +3195,7 @@ void macdrv_set_cocoa_window_state(WineWindow *window,
+@@ -3188,6 +3217,7 @@ void macdrv_set_cocoa_window_state(WineWindow *window,
  void macdrv_set_cocoa_window_title(WineWindow *window, const unsigned short* title,
          size_t length)
  {
@@ -1814,7 +1997,7 @@ index a02c75a..0a561da 100644
  @autoreleasepool
  {
      NSString* titleString;
-@@ -3215,6 +3223,7 @@ void macdrv_set_cocoa_window_title(WineWindow *window, const unsigned short* tit
+@@ -3215,6 +3245,7 @@ void macdrv_set_cocoa_window_title(WineWindow *window, const unsigned short* tit
  void macdrv_order_cocoa_window(WineWindow *window, WineWindow *prev,
          WineWindow *next, bool activate)
  {
@@ -1822,7 +2005,7 @@ index a02c75a..0a561da 100644
      OnMainThreadAsync(^{
          [window orderBelow:prev
                     orAbove:next
-@@ -3233,6 +3242,7 @@ void macdrv_order_cocoa_window(WineWindow *window, WineWindow *prev,
+@@ -3233,6 +3264,7 @@ void macdrv_order_cocoa_window(WineWindow *window, WineWindow *prev,
   */
  void macdrv_hide_cocoa_window(WineWindow *window)
  {
@@ -1830,7 +2013,7 @@ index a02c75a..0a561da 100644
      OnMainThread(^{
          [window doOrderOut];
      });
-@@ -3245,6 +3255,7 @@ void macdrv_hide_cocoa_window(WineWindow *window)
+@@ -3245,6 +3277,7 @@ void macdrv_hide_cocoa_window(WineWindow *window)
   */
  void macdrv_set_cocoa_window_frame(WineWindow *window, const CGRect* new_frame)
  {
@@ -1838,7 +2021,7 @@ index a02c75a..0a561da 100644
      OnMainThread(^{
          [window setFrameFromWine:NSRectFromCGRect(cgrect_mac_from_win(*new_frame))];
      });
-@@ -3257,6 +3268,7 @@ void macdrv_set_cocoa_window_frame(WineWindow *window, const CGRect* new_frame)
+@@ -3257,6 +3290,7 @@ void macdrv_set_cocoa_window_frame(WineWindow *window, const CGRect* new_frame)
   */
  void macdrv_get_cocoa_window_frame(WineWindow *window, CGRect* out_frame)
  {
@@ -1846,7 +2029,7 @@ index a02c75a..0a561da 100644
      OnMainThread(^{
          NSRect frame;
  
-@@ -3274,6 +3286,7 @@ void macdrv_get_cocoa_window_frame(WineWindow *window, CGRect* out_frame)
+@@ -3274,6 +3308,7 @@ void macdrv_get_cocoa_window_frame(WineWindow *window, CGRect* out_frame)
   */
  void macdrv_set_cocoa_parent_window(WineWindow *window, WineWindow *parent)
  {
@@ -1854,7 +2037,7 @@ index a02c75a..0a561da 100644
      OnMainThread(^{
          [window setMacDrvParentWindow:parent];
      });
-@@ -3288,6 +3301,7 @@ void macdrv_set_cocoa_parent_window(WineWindow *window, WineWindow *parent)
+@@ -3288,6 +3323,7 @@ void macdrv_set_cocoa_parent_window(WineWindow *window, WineWindow *parent)
   */
  void macdrv_window_set_io_surface(WineWindow *window, IOSurfaceRef s, CGRect rect, CGRect dirty)
  {
@@ -1862,7 +2045,7 @@ index a02c75a..0a561da 100644
  @autoreleasepool
  {
      IOSurface* surface = (IOSurface*)s;
-@@ -3312,6 +3326,7 @@ void macdrv_window_set_io_surface(WineWindow *window, IOSurfaceRef s, CGRect rec
+@@ -3312,6 +3348,7 @@ void macdrv_window_set_io_surface(WineWindow *window, IOSurfaceRef s, CGRect rec
   */
  void macdrv_window_shape_changed(WineWindow *window, bool has_shape)
  {
@@ -1870,7 +2053,7 @@ index a02c75a..0a561da 100644
  @autoreleasepool
  {
      OnMainThreadAsync(^{
-@@ -3332,6 +3347,7 @@ void macdrv_window_shape_changed(WineWindow *window, bool has_shape)
+@@ -3332,6 +3369,7 @@ void macdrv_window_shape_changed(WineWindow *window, bool has_shape)
   */
  void macdrv_set_window_shape(WineWindow *window, const CGRect *rects, int count)
  {
@@ -1878,7 +2061,7 @@ index a02c75a..0a561da 100644
  @autoreleasepool
  {
      OnMainThread(^{
-@@ -3360,6 +3376,7 @@ void macdrv_set_window_shape(WineWindow *window, const CGRect *rects, int count)
+@@ -3360,6 +3398,7 @@ void macdrv_set_window_shape(WineWindow *window, const CGRect *rects, int count)
   */
  void macdrv_set_window_alpha(WineWindow *window, CGFloat alpha)
  {
@@ -1886,7 +2069,7 @@ index a02c75a..0a561da 100644
  @autoreleasepool
  {
      OnMainThread(^{
-@@ -3373,6 +3390,7 @@ void macdrv_set_window_alpha(WineWindow *window, CGFloat alpha)
+@@ -3373,6 +3412,7 @@ void macdrv_set_window_alpha(WineWindow *window, CGFloat alpha)
   */
  void macdrv_window_use_per_pixel_alpha(WineWindow *window, bool use_per_pixel_alpha)
  {
@@ -1894,7 +2077,7 @@ index a02c75a..0a561da 100644
  @autoreleasepool
  {
      OnMainThread(^{
-@@ -3387,6 +3405,7 @@ void macdrv_window_use_per_pixel_alpha(WineWindow *window, bool use_per_pixel_al
+@@ -3387,6 +3427,7 @@ void macdrv_window_use_per_pixel_alpha(WineWindow *window, bool use_per_pixel_al
   */
  void macdrv_set_window_mask(WineWindow *window, CGRect rect)
  {
@@ -1902,7 +2085,7 @@ index a02c75a..0a561da 100644
  @autoreleasepool
  {
      OnMainThread(^{
-@@ -3404,6 +3423,7 @@ void macdrv_set_window_mask(WineWindow *window, CGRect rect)
+@@ -3404,6 +3445,7 @@ void macdrv_set_window_mask(WineWindow *window, CGRect rect)
   */
  void macdrv_give_cocoa_window_focus(WineWindow *window, bool activate)
  {
@@ -1910,7 +2093,7 @@ index a02c75a..0a561da 100644
      OnMainThread(^{
          [window makeFocused:activate];
      });
-@@ -3416,6 +3436,7 @@ void macdrv_give_cocoa_window_focus(WineWindow *window, bool activate)
+@@ -3416,6 +3458,7 @@ void macdrv_give_cocoa_window_focus(WineWindow *window, bool activate)
   */
  void macdrv_set_window_min_max_sizes(WineWindow *window, CGSize min_size, CGSize max_size)
  {
@@ -1918,7 +2101,7 @@ index a02c75a..0a561da 100644
      OnMainThread(^{
          [window setWineMinSize:NSSizeFromCGSize(cgsize_mac_from_win(min_size)) maxSize:NSSizeFromCGSize(cgsize_mac_from_win(max_size))];
      });
-@@ -3529,6 +3550,7 @@ void macdrv_set_view_frame(WineContentView *view, CGRect rect)
+@@ -3529,6 +3572,7 @@ void macdrv_set_view_frame(WineContentView *view, CGRect rect)
   */
  void macdrv_set_view_superview(WineContentView *view, WineContentView *parent, WineWindow *window, WineContentView *prev, WineContentView *next)
  {
@@ -1926,7 +2109,44 @@ index a02c75a..0a561da 100644
  @autoreleasepool
  {
      OnMainThreadAsync(^{
-@@ -3829,6 +3851,7 @@ void macdrv_destroy_swapchain(id<WineMetalSwapChain> swapchain)
+@@ -3580,6 +3624,19 @@ void macdrv_set_view_hidden(WineContentView *view, bool hidden)
+ }
+ }
+ 
++/***********************************************************************
++ *              macdrv_set_view_host_view
++ *
++ * Host mode: the host view (cocoa_host.m) that shows this client
++ * surface's view.
++ */
++void macdrv_set_view_host_view(WineContentView *view, unsigned int host_view)
++{
++    OnMainThreadAsync(^{
++        view->host_view = host_view;
++    });
++}
++
+ /***********************************************************************
+  *              macdrv_add_view_opengl_context
+  *
+@@ -3642,7 +3699,7 @@ void macdrv_release_metal_device(id<MTLDevice> device)
+     __block CAMetalLayer* layer;
+ 
+     OnMainThread(^{
+-        layer = (CAMetalLayer*)view.layer;
++        layer = view->_hostLayer ? view->_hostLayer : (CAMetalLayer*)view.layer;
+     });
+ 
+     return layer;
+@@ -3651,6 +3708,7 @@ void macdrv_release_metal_device(id<MTLDevice> device)
+ void macdrv_view_release_metal_view(WineMetalView *view)
+ {
+     OnMainThread(^{
++        if (view->_hostView) macdrv_host_view_set_layer(view->_hostView, nil);
+         [view removeFromSuperview];
+         [view release];
+     });
+@@ -3829,6 +3887,7 @@ void macdrv_destroy_swapchain(id<WineMetalSwapChain> swapchain)
  
  void macdrv_window_create_ca_layer_host_view(WineWindow *window, unsigned int context_id)
  {
@@ -1934,7 +2154,7 @@ index a02c75a..0a561da 100644
  @autoreleasepool
  {
      OnMainThread(^{
-@@ -3842,6 +3865,7 @@ void macdrv_window_create_ca_layer_host_view(WineWindow *window, unsigned int co
+@@ -3842,6 +3901,7 @@ void macdrv_window_create_ca_layer_host_view(WineWindow *window, unsigned int co
  
  void macdrv_window_release_ca_layer_host_view(WineWindow *window, unsigned int context_id)
  {
@@ -1942,7 +2162,7 @@ index a02c75a..0a561da 100644
  @autoreleasepool
  {
      OnMainThread(^{
-@@ -3947,6 +3971,8 @@ bool macdrv_send_keydown_to_input_source(int keyc, unsigned int flags, int repea
+@@ -3947,6 +4007,8 @@ bool macdrv_send_keydown_to_input_source(int keyc, unsigned int flags, int repea
  {
      __block bool ret;
  
@@ -1951,7 +2171,7 @@ index a02c75a..0a561da 100644
      OnMainThread(^{
          WineWindow* window = (WineWindow*)[NSApp keyWindow];
          if (![window isKindOfClass:[WineWindow class]])
-@@ -3987,6 +4013,7 @@ bool macdrv_send_keydown_to_input_source(int keyc, unsigned int flags, int repea
+@@ -3987,6 +4049,7 @@ bool macdrv_send_keydown_to_input_source(int keyc, unsigned int flags, int repea
  
  void macdrv_clear_ime_text(void)
  {
@@ -1992,7 +2212,7 @@ index 283037a..477a50b 100644
  
  extern struct macdrv_client_surface *impl_from_client_surface(struct client_surface *client);
 diff --git a/dlls/winemac.drv/macdrv_cocoa.h b/dlls/winemac.drv/macdrv_cocoa.h
-index d4448d2..3fe1419 100644
+index d4448d2..a3e7d2d 100644
 --- a/dlls/winemac.drv/macdrv_cocoa.h
 +++ b/dlls/winemac.drv/macdrv_cocoa.h
 @@ -119,6 +119,7 @@
@@ -2027,7 +2247,7 @@ index d4448d2..3fe1419 100644
  
  extern macdrv_query* macdrv_create_query(void);
  extern macdrv_query* macdrv_retain_query(macdrv_query *query);
-@@ -481,6 +485,14 @@ extern void macdrv_order_cocoa_window(WineWindow *window, WineWindow *prev,
+@@ -481,6 +485,16 @@ extern void macdrv_order_cocoa_window(WineWindow *window, WineWindow *prev,
  extern void macdrv_get_cocoa_window_frame(WineWindow *window, CGRect* out_frame);
  extern void macdrv_set_cocoa_parent_window(WineWindow *window, WineWindow *parent);
  extern void macdrv_window_set_io_surface(WineWindow *window, IOSurfaceRef s, CGRect rect, CGRect dirty);
@@ -2039,10 +2259,20 @@ index d4448d2..3fe1419 100644
 +extern void macdrv_host_view_set_hidden(unsigned int view, bool hidden);
 +extern IOSurfaceRef macdrv_host_view_acquire_surface(unsigned int view, unsigned int width, unsigned int height);
 +extern void macdrv_host_view_frame_ready(unsigned int view, IOSurfaceRef surface);
++extern bool macdrv_host_view_layers_enabled(void);
++extern void macdrv_host_view_set_layer(unsigned int view, CAMetalLayer *layer);
  extern void macdrv_window_shape_changed(WineWindow *window, bool has_shape);
  extern void macdrv_set_window_shape(WineWindow *window, const CGRect *rects, int count);
  extern void macdrv_set_window_alpha(WineWindow *window, CGFloat alpha);
-@@ -517,6 +529,7 @@ extern void macdrv_order_cocoa_window(WineWindow *window, WineWindow *prev,
+@@ -493,6 +507,7 @@ extern void macdrv_order_cocoa_window(WineWindow *window, WineWindow *prev,
+ extern void macdrv_set_view_frame(WineContentView *view, CGRect rect);
+ extern void macdrv_set_view_superview(WineContentView *view, WineContentView *parent, WineWindow *window, WineContentView *prev, WineContentView *next);
+ extern void macdrv_set_view_hidden(WineContentView *view, bool hidden);
++extern void macdrv_set_view_host_view(WineContentView *view, unsigned int host_view);
+ extern void macdrv_add_view_opengl_context(WineContentView *view, WineOpenGLContext *context);
+ extern void macdrv_remove_view_opengl_context(WineContentView *view, WineOpenGLContext *context);
+ extern MTLDevice_id macdrv_create_metal_device(void);
+@@ -517,6 +532,7 @@ extern void macdrv_order_cocoa_window(WineWindow *window, WineWindow *prev,
  extern uint32_t macdrv_window_background_color(void);
  extern bool macdrv_send_keydown_to_input_source(int keyc, unsigned int flags, int repeat, void *update);
  extern void macdrv_clear_ime_text(void);
@@ -2660,7 +2890,7 @@ index 4b9c5f8..7c4ae2c 100644
      }
  
 diff --git a/dlls/winemac.drv/window.c b/dlls/winemac.drv/window.c
-index b29a3ae..13436de 100644
+index b29a3ae..f52cdad 100644
 --- a/dlls/winemac.drv/window.c
 +++ b/dlls/winemac.drv/window.c
 @@ -1103,11 +1103,15 @@ static void macdrv_client_surface_detach(struct client_surface *client)
@@ -2701,15 +2931,19 @@ index b29a3ae..13436de 100644
      release_win_data(data);
  }
  
-@@ -1163,6 +1175,7 @@ struct client_surface *macdrv_CreateClientSurface(HWND hwnd, int pixel_format, B
+@@ -1163,6 +1175,11 @@ struct client_surface *macdrv_CreateClientSurface(HWND hwnd, int pixel_format, B
      surface = client_surface_create(&macdrv_client_surface_funcs, hwnd, pixel_format, raw);
      surface->cocoa_view = macdrv_create_view(cgrect_from_rect(surface->client.monitor_rect));
      macdrv_set_view_hidden(surface->cocoa_view, TRUE);
-+    if (host_mode) surface->host_view = macdrv_host_view_create();
++    if (host_mode)
++    {
++        surface->host_view = macdrv_host_view_create();
++        macdrv_set_view_host_view(surface->cocoa_view, surface->host_view);
++    }
  
      if (surface)
      {
-@@ -2129,7 +2142,9 @@ bool query_resize_size(HWND hwnd, macdrv_query *query)
+@@ -2129,7 +2146,9 @@ bool query_resize_size(HWND hwnd, macdrv_query *query)
      rect = rect_from_cgrect(query->resize_size.rect);
      rect = window_rect_from_visible(&data->rects, rect);
  
@@ -2722,10 +2956,10 @@ index b29a3ae..13436de 100644
              corner = WMSZ_TOPLEFT;
 diff --git a/dlls/winemac.drv/wmh_protocol.h b/dlls/winemac.drv/wmh_protocol.h
 new file mode 100644
-index 0000000..6ec5934
+index 0000000..2e84546
 --- /dev/null
 +++ b/dlls/winemac.drv/wmh_protocol.h
-@@ -0,0 +1,585 @@
+@@ -0,0 +1,606 @@
 +/* SPDX-License-Identifier: LGPL-2.1-or-later OR MIT
 + *
 + * Copyright 2026 Callum Gare
@@ -2830,6 +3064,7 @@ index 0000000..6ec5934
 +    WMH_KIND_VIEW_FRAME,
 +    WMH_KIND_VIEW_HIDDEN,
 +    WMH_KIND_VIEW_FRAME_READY,
++    WMH_KIND_VIEW_LAYER,                /* struct wmh_view_layer; needs WMH_FEATURE_VIEW_LAYERS */
 +    WMH_KIND_CURSOR_SET = 50,           /* PORTS (image only): [0] the image's IOSurface, moved */
 +    WMH_KIND_CURSOR_WARP,
 +    WMH_KIND_CURSOR_CLIP,
@@ -2861,6 +3096,7 @@ index 0000000..6ec5934
 +#define WMH_FEATURE_INPUT         (1u << 1)
 +#define WMH_FEATURE_GL_VIEWS      (1u << 2)   /* takes view surfaces */
 +#define WMH_FEATURE_CURSOR        (1u << 3)   /* takes cursor_set, cursor_warp, cursor_clip */
++#define WMH_FEATURE_VIEW_LAYERS   (1u << 4)   /* takes view_layer */
 +
 +struct wmh_hello {
 +    uint32_t protocol_version;          /* WMH_PROTOCOL_VERSION */
@@ -3031,6 +3267,25 @@ index 0000000..6ec5934
 +    uint32_t       width, height;       /* as registered */
 +    uint32_t       flags;               /* WMH_SURFACE_* */
 +    uint32_t       reserved;
++};
++
++/* view_layer: from now on, the view's picture is the layer tree of Core
++ * Animation context `context` (a CAContextID), not surfaces. The host shows
++ * it with a CALayerHost whose contextId is `context`, in the view's frame,
++ * above the window's own picture and above views created before it,
++ * clipped to the window's content area, and only while the view isn't
++ * hidden. The remote layer's bounds are the view frame's size, in the
++ * protocol's space, so the host scales it with the window and changes
++ * nothing inside it. context 0: the view goes back to having no picture
++ * (or to view_frame_ready surfaces, if any come). A new view_layer for the
++ * same view replaces the old context; the driver sends one whenever the
++ * context changes. view_destroy, window_destroy and the end of the
++ * connection end it too. */
++struct wmh_view_layer {
++    uint32_t view;
++    uint32_t context;                   /* CAContextID; 0: none */
++    double   contents_scale;            /* the remote layer's contentsScale: 1, or 2 with RetinaMode */
++    uint32_t reserved[2];
 +};
 +
 +/* ---- cursor ----
