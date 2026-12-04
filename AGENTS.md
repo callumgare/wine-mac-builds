@@ -452,7 +452,9 @@ projects.
   window is an ordinary popup (window_order/frame_ready like any other);
   without a CJK font in the prefix it's only a few points wide.
   Metal view layers (view_layer): `tools/wmh-testhost/vk-clear.exe` clears
-  a Vulkan swap chain (MoltenVK) to one colour; the test host logs the
+  a Vulkan swap chain (MoltenVK) to one colour, and
+  `tools/wmh-testhost/d3d11-clear.c` a D3D11 one (DXMT in an arm64 build,
+  with `WINEDLLPATH_DXMT=<tree>/lib/dxmt`); the test host logs the
   context id, and `show-layer <context>` shows it in a window with a
   CALayerHost, in the same login session (a Screen Slots slot); check
   the picture with a screenshot.

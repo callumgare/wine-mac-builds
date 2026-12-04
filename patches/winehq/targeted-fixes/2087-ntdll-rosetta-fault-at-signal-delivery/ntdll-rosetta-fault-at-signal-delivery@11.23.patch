@@ -41,6 +41,9 @@ Uncertain: whether other asynchronous signals (SIGALRM, SIGIO) or other
  reports a fault with the faulting instruction's context.
 Status: 11.23: 2026-12-04: swapped into an 11.23 quick build:
  veh-null-storm 3 of 3 passed (0 of 5 without)
+ 11.23: 2026-12-04: Key Fairy (Unity, Mono, DXMT) with a DS4 on USB, meeka's
+ console, macOS 27.2: 4 of 4 runs of 240 s survived with no err: lines;
+ build1 without it died after 23 s (nested exception on signal stack).
 
 diff --git a/dlls/ntdll/unix/signal_x86_64.c b/dlls/ntdll/unix/signal_x86_64.c
 --- a/dlls/ntdll/unix/signal_x86_64.c
