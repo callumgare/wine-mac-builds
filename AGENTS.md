@@ -515,7 +515,9 @@ projects.
   (dnsapi) from `wine.app` raised the Local Network prompt; every new
   Wine session waited on it for a minute or more. Listing the `.local`
   name in `/etc/hosts` didn't stop it. vm.sh renames the guest `wmb-vm`
-  and lists that instead.
+  and lists that instead; `WMB_VM_KEEP_HOSTNAME=1` keeps the `.local`
+  name, to test `dnsapi-local-hostname-no-mdns` (the smoke test's
+  wineboot then shows whether Wine still waits).
 
 ## Conventions
 

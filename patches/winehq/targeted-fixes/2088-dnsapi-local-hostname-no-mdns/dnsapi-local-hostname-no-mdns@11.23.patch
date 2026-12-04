@@ -1,0 +1,112 @@
+SPDX-License-Identifier: LGPL-2.1-or-later
+Summary: Don't look up the Mac's own name with multicast DNS when it ends in .local
+Category: system
+Kind: fix
+Origin: wine-mac-builds
+Upstream: candidate (not drafted)
+Why: When dnsapi loads (wineboot does, in every new Wine session), it
+ looks up the Mac's own host name with getaddrinfo(AI_CANONNAME) to answer
+ later DNS queries for that name. A Mac without a DNS host name is named
+ <name>.local, which macOS resolves with multicast DNS, and since macOS 15
+ a program may use the local network only with the user's permission.
+ For wine.app (the ARM64 loader, from 11.23) the lookup raises the "find
+ devices on your local network" prompt and waits for the answer, so a new
+ Wine session stalls until the user clicks. For a .local name, the patch
+ now takes the name as the canonical name and the Mac's own addresses from
+ its interfaces (getifaddrs: the first IPv4 address and the first IPv6
+ address that isn't link-local, of an interface that's up and isn't the
+ loopback), which is what the lookup returned. Other names are looked up
+ as before.
+Programs: none known; every new Wine session on an Apple silicon Mac named
+ <name>.local (the default), with an arm64 build: seen in a macOS 27.2
+ Tart guest, where wineboot waited a minute or more on the prompt
+Seen on: macOS 27.2 Tart guest (wmb build VM; its name ended in .local)
+Uncertain: whether x86_64 builds (bin/wine under Rosetta 2) raise the
+ prompt as well; whether a Mac with several active interfaces gives the
+ same addresses first as the lookup did (programs that ask for the host's
+ own A record get one of them either way)
+No test: needs a Mac whose host name ends in .local and a GUI session to
+ raise the Local Network prompt in (a Tart guest has both)
+Status: 11.23: 2026-12-05: written; not yet in a build
+
+diff --git a/dlls/dnsapi/libresolv.c b/dlls/dnsapi/libresolv.c
+index dd9b32d..bee04aa 100644
+--- a/dlls/dnsapi/libresolv.c
++++ b/dlls/dnsapi/libresolv.c
+@@ -44,6 +44,11 @@
+ #ifdef HAVE_NETDB_H
+ # include <netdb.h>
+ #endif
++#ifdef __APPLE__
++# include <strings.h>
++# include <ifaddrs.h>
++# include <net/if.h>
++#endif
+ 
+ #include "ntstatus.h"
+ #include "windef.h"
+@@ -325,6 +330,47 @@ static NTSTATUS resolv_query( void *args )
+     return ret;
+ }
+ 
++#ifdef __APPLE__
++/* A name ending in .local is resolved with multicast DNS, which macOS lets
++ * a program use only with the user's Local Network permission. Looking up
++ * the Mac's own name that way (wine.app on Apple silicon) raises the
++ * permission prompt, and the lookup waits for an answer, so every new Wine
++ * session stalls until the user clicks. */
++static BOOL is_mdns_name( const char *name )
++{
++    size_t len = strlen( name );
++
++    if (len && name[len - 1] == '.') len--;
++    return len > 6 && !strncasecmp( name + len - 6, ".local", 6 );
++}
++
++/* the Mac's own addresses, as multicast DNS would give them: the first IPv4
++ * and the first IPv6 address that isn't link-local, of an interface that's
++ * up and isn't the loopback */
++static void get_own_addresses( IP4_ADDRESS *ip4, IP6_ADDRESS *ip6 )
++{
++    struct ifaddrs *ifaddrs, *ifa;
++    BOOL have_ip6 = FALSE;
++
++    if (getifaddrs( &ifaddrs )) return;
++    for (ifa = ifaddrs; ifa; ifa = ifa->ifa_next)
++    {
++        if (!ifa->ifa_addr || !(ifa->ifa_flags & IFF_UP) || (ifa->ifa_flags & IFF_LOOPBACK)) continue;
++        if (ifa->ifa_addr->sa_family == AF_INET && !*ip4)
++            *ip4 = ((struct sockaddr_in *)ifa->ifa_addr)->sin_addr.s_addr;
++        else if (ifa->ifa_addr->sa_family == AF_INET6 && !have_ip6)
++        {
++            const struct in6_addr *addr = &((struct sockaddr_in6 *)ifa->ifa_addr)->sin6_addr;
++
++            if (IN6_IS_ADDR_LINKLOCAL( addr )) continue;
++            memcpy( ip6, addr->s6_addr, sizeof(*ip6) );
++            have_ip6 = TRUE;
++        }
++    }
++    freeifaddrs( ifaddrs );
++}
++#endif
++
+ static NTSTATUS get_hostinfo( void *args )
+ {
+     struct addrinfo hints = { .ai_flags = AI_CANONNAME }, *result, *next;
+@@ -339,6 +385,16 @@ static NTSTATUS get_hostinfo( void *args )
+ 
+     if (gethostname( params->name, DNS_MAX_NAME_LENGTH )) return map_h_errno( h_errno );
+ 
++#ifdef __APPLE__
++    if (is_mdns_name( params->name ))
++    {
++        /* the name is already the canonical one */
++        strcpy( params->cname, params->name );
++        get_own_addresses( params->ip4, params->ip6 );
++        return ERROR_SUCCESS;
++    }
++#endif
++
+     if (!getaddrinfo( params->name, NULL, &hints, &result ))
+     {
+         if (result->ai_canonname) strcpy( params->cname, result->ai_canonname );

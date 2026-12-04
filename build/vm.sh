@@ -241,7 +241,8 @@ rm -f "$EXIT_FILE"; : > "$LOG"
     # nobody answers in a VM: every new Wine session then waits on it for
     # a minute or more. Listing the .local name in /etc/hosts doesn't stop
     # it; a name outside .local that /etc/hosts answers does.
-    echo '    { sudo -n scutil --set HostName wmb-vm && printf "127.0.0.1 wmb-vm\n::1 wmb-vm\n" | sudo -n tee -a /etc/hosts > /dev/null; } || echo "Could not rename the VM wmb-vm: Wine may wait on the Local Network prompt"'
+    # WMB_VM_KEEP_HOSTNAME=1 keeps the .local name, to test that lookup.
+    [[ -n ${WMB_VM_KEEP_HOSTNAME:-} ]] || echo '    { sudo -n scutil --set HostName wmb-vm && printf "127.0.0.1 wmb-vm\n::1 wmb-vm\n" | sudo -n tee -a /etc/hosts > /dev/null; } || echo "Could not rename the VM wmb-vm: Wine may wait on the Local Network prompt"'
     if [[ $ARM64 -eq 1 ]]; then
         printf '    export WMB_ARCH=arm64 WMB_UNLISTED_PLATFORM=%q WMB_VM_SIGN_DIR=%q\n' "${WMB_UNLISTED_PLATFORM:-}" "$GUEST_SHARE/sign/$RUN"
     fi
