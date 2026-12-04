@@ -6,9 +6,11 @@
 # tools FEX and DXMT need, and freedesktop.org's universal GStreamer
 # framework (thinned to arm64) in place of Sikarugir's x86_64 one.
 #
-# Built on meeka (macOS 27.2.1, Xcode 27.2): an arm64 toolchain has to be
-# built on macOS 27 or later (toolchain.sh), and the build image below has
-# not been tried yet.
+# Built on meeka (macOS 27.2.1, Xcode 27.2), outside a VM: an arm64
+# toolchain has to be built on macOS 27 or later (toolchain.sh), and the
+# build image below has not been tried yet. Published by toolchain.yml with
+# prebuilt (run 47235855405, 2026-12-04), so it has no provenance
+# attestation.
 
 TOOLCHAIN_ARCH="arm64"
 
@@ -19,10 +21,10 @@ TART_IMAGE="ghcr.io/cirruslabs/macos-golden-gate-xcode@sha256:d7641b1d985fd53fba
 XCODE_VERSION="27.2"
 XCODE_BUILD="27B52"
 
-# The published archive (none yet).
+# The published archive.
 TOOLCHAIN_ARCHIVE_REPO="callumgare/wine-mac-builds/toolchain"
-TOOLCHAIN_ARCHIVE_SHA256=""
-TOOLCHAIN_SOURCES_SHA256=""
+TOOLCHAIN_ARCHIVE_SHA256="4272aba9039d27f920967023586efbe1745a0422f5eb9ae42d593bd8eb913268"
+TOOLCHAIN_SOURCES_SHA256="e141ae9aa01203c6238dcbf9754ac709eb1f65899e8ee796626aece26c891893"
 
 # WineHQ's README for 11.23: "macOS 27 (for ARM64)". Its loader is linked
 # -x86_64_layout_emulation, which macOS 26.6 can't load (dyld can't map
