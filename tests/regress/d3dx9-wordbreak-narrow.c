@@ -17,7 +17,9 @@
  * Measures L"ab" with DT_WORDBREAK | DT_CALCRECT in a rectangle 1 pixel
  * wide, with Wine's d3dx9_30, on a thread. Passes when DrawText returns
  * within 10 s with one character per line (twice the height of one line),
- * as user32's DrawText does. The window is never shown.
+ * as user32's DrawText does. The window is never shown. Skips when it gets
+ * no Direct3D 9 device: on Wine 10.5 and 10.8 the Mac driver gives wined3d
+ * none, as in plain WineHQ (macOS 26.7.2, M1 Max, 2026-12-05).
  */
 
 #include <windows.h>
@@ -63,8 +65,9 @@ int main(void)
     hwnd = CreateWindowW(L"static", L"" NAME, WS_OVERLAPPEDWINDOW, 0, 0, 640, 480, NULL, NULL, NULL, NULL);
     if (!(d3d = Direct3DCreate9(D3D_SDK_VERSION)))
     {
-        printf(NAME ": FAIL: Direct3DCreate9 failed\n");
-        return 1;
+        /* Wine 10.8's Mac driver can't do this at all (plain WineHQ too) */
+        printf(NAME ": skipped: Direct3DCreate9 failed, so DrawText can't be tested\n");
+        return 77;
     }
     pp.Windowed = TRUE;
     pp.SwapEffect = D3DSWAPEFFECT_DISCARD;
@@ -74,8 +77,10 @@ int main(void)
             D3DCREATE_SOFTWARE_VERTEXPROCESSING, &pp, &device);
     if (FAILED(hr))
     {
-        printf(NAME ": FAIL: CreateDevice failed, %#lx\n", hr);
-        return 1;
+        /* Wine 10.5's wined3d gets no pixel format from the Mac driver
+         * (plain WineHQ too) */
+        printf(NAME ": skipped: CreateDevice failed (%#lx), so DrawText can't be tested\n", hr);
+        return 77;
     }
 
     hr = create_font(device, -12, 0, FW_NORMAL, 1, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
