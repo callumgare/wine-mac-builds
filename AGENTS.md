@@ -212,10 +212,13 @@ projects.
    compiles with llvm-mingw as well as Homebrew's mingw, since their headers
    default to different Windows versions. A test that passes either way
    guards nothing.
-5. Update the patch header's `Status:` after each build that includes it and
-   after each confirmation. Say plainly what was and wasn't shown. Keep it
-   to one dated line per version and event; the investigation's story goes
-   in the commit message.
+5. Update the patch header's `Status:` after each confirmation or
+   measurement: a game run, a test that fails without the patch, n of m.
+   Say plainly what was and wasn't shown. A build that carried the patch
+   and passed its smoke test and regression suite needs no line: the site
+   lists each build with its patches and test results. Keep it to one
+   dated line per version and event; the investigation's story goes in
+   the commit message.
 
 ## Testing
 

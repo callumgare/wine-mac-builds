@@ -129,9 +129,10 @@ the full review of every patch (2026-11-25) found missing at least once.
   - An option says how it's switched on in `Enable`, and a patch for
     named programs what it recognises in `Matches`.
 - **`Status` stays short.** The current state per version, in two or
-  three lines each: built, confirmed, measured n of m. The
-  investigation's story belongs in the commit message, not in a header
-  the build ships.
+  three lines each: confirmed, measured n of m, not yet shown. Which
+  builds carried the patch, and that their tests passed, is on the site,
+  not here. The investigation's story belongs in the commit message, not
+  in a header the build ships.
 - **The test must catch the bug.** A regression test has to fail without
   the fix and pass with it, and it should test the bug, not how the fix
   works. The review found twelve tests that passed either way:
@@ -252,7 +253,7 @@ Programs: none known; programs that run XGETBV without checking CPUID's
 Seen on: macOS 15 (tests/regress/rosetta-xgetbv)
 Fine on: macOS 26.7.2 (M1 Max): Rosetta runs XGETBV itself
 Expects before it: ntdll-rosetta-cet-rdssp (context), ntdll-rosetta-mxcsr (context)
-Status: 11.22: 2026-11-16: built in wine-macfixes-11.22-build4
+Status: 11.22: 2026-11-26: rosetta-xgetbv passes on macOS 15.6.1 (M2 Pro); fails without
 ```
 
 Keys must appear in this order. Each may appear only once, except
@@ -286,7 +287,7 @@ the version first, as `Status` does: `10.0: ...`.
 | `Expects before it` | no | The patches it needs, by name, comma-separated, each followed by how it needs it: nothing for code (it calls or changes the other's code), ` (context)` when only its diff's context needs the other's lines, ` (run time)` when it needs the other's behaviour. Then optionally `; ` and a note. `ntdll-is-apple-silicon, ntdll-rosetta-mxcsr (context); is_apple_silicon()`. Each must have a lower number and a copy for every version this copy covers. `tools/patch deps` finds the code and context ones. |
 | `Related` | no | Patches that act on the same code path without needing each other, by name, comma-separated, then optionally `; ` and a note. No order; the website links them. |
 | `No test` | no | Why no regression test guards the patch: `needs Apple's D3DMetal`, `timing only`. Without it, the checker warns about a `fix` or `workaround` that no test's `Guards` names. |
-| `Status` | no | The current state, per version, in two or three lines each: built in, confirmed, measured n of m. Each entry starts with the version it's about: `11.21: 2026-11-22: passes in a local test build`. The history goes in the commit message. Not published: it can be out of date in a build. |
+| `Status` | no | The current state, per version, in two or three lines each: confirmed, measured n of m, not yet shown. Not which builds carried it: the site lists those, with their test results. Each entry starts with the version it's about: `11.21: 2026-11-22: msi-unix-path passes; fails on build8`. The history goes in the commit message. Not published: it can be out of date in a build. |
 
 `Upstream` values:
 
