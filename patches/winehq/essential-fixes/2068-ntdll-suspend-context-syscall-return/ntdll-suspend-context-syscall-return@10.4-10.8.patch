@@ -1,0 +1,116 @@
+SPDX-License-Identifier: LGPL-2.1-or-later
+Summary: Report the user's registers for a thread suspended on its way out of a syscall
+Category: system
+Kind: fix
+Origin: wine-mac-builds
+  Version: 11.22
+  Changes: 10.8's helpers take the ucontext and read the frame through
+    amd64_thread_data(); like 11.x, 10.8's dispatcher restores the user's
+    gs base from the frame, so leave_handler still runs
+Upstream: candidate (draft in .local/bug-reports/)
+Why: SuspendThread reaches the thread as SIGUSR1, and usr1_handler saves
+ the context that GetThreadContext later returns. If the thread is in a
+ syscall it saves the user's registers from the syscall frame; otherwise it
+ takes the signal context as user code. It decides with is_inside_syscall,
+ which only covers the kernel stack up to the frame. On its way out of a
+ syscall, though, __wine_syscall_dispatcher points rsp into the frame
+ (frame+0x70, to load the user's rsp or for iretq), and on macOS it then
+ restores the user's gs base with a system call (0x3000003) from there,
+ which under Rosetta is slow. A suspend landing there saved the dispatcher's
+ own registers as the thread's context: rsp on Wine's kernel stack, just
+ below the thread's stack, and rip in the dispatcher. Now a thread whose sp
+ is in the frame is treated as in the syscall too: its context is built
+ below the frame, not over it, and leave_handler then runs as it did
+ before, since the dispatcher may already have switched to the user's gs
+ base. Other users of is_inside_syscall are unchanged. A probe that
+ suspends a thread making syscalls saw rsp there, with rip at
+ __wine_syscall_dispatcher+432 (the gs-base system call), in 86135 of
+ 287461 contexts on plain Wine 11.22; 32-bit (WoW64) threads in 0 of
+ 234757. Two minidumps of Steam's crash show Chromium copying a stack
+ from that rsp.
+Programs: Steam's client (64-bit, its Chromium/CEF), since the client update
+ of 2026-11-21: Chromium's stack sampling profiler suspends a thread,
+ copies its stack from the reported rsp up to the stack base, and faulted
+ at the thread stack's guard page (libcef.dll+0x922cc1a); the game
+ started from Steam quit with it
+Seen on: macOS 26.7.2 (M1 Max, Steam on 11.22-build0: 7 crashes in about
+ 35 starts; tests/regress/suspend-context-syscall-return)
+Uncertain: Linux has the same window (frame+0x70 before iretq) without the
+ extra system call, so there it should be rare; not tested there. A
+ SetThreadContext made while the thread is suspended in this window is
+ applied only partly if the dispatcher has already read restore_flags
+ (after the gs-base system call); before this patch it was applied to the
+ dispatcher's registers instead, so this is no worse. Whether arm64
+ builds, where this code isn't compiled (signal_x86_64.c), have the same
+ problem.
+Status: 11.22: 2026-11-21: swapped into 11.22-build0 (macOS 26.7.2):
+ suspend-context-syscall-return passes (0 of 163987 contexts outside the
+ stack; build0: 49579 of 163306). Second Chance: 0 crashes in 28 Steam starts
+ (7 in about 35 on build0), and its full serial integration run passed every
+ source.
+ 11.21: 2026-11-22: suspend-context-syscall-return passes (1 run); it fails on
+ macfixes-11.21-build9.
+ 11.7: 2026-12-04: ported by hand: 11.7's helpers take no thread data
+ (is_inside_syscall( sp ), get_syscall_frame(), ntdll_get_thread_data());
+ not run yet.
+ 10.8: 2026-12-04: ported by hand (10.0's helpers, 11.x's leave_handler);
+ not run yet.
+
+diff --git a/dlls/ntdll/unix/signal_x86_64.c b/dlls/ntdll/unix/signal_x86_64.c
+index b828f0f..45d1d3e 100644
+--- a/dlls/ntdll/unix/signal_x86_64.c
++++ b/dlls/ntdll/unix/signal_x86_64.c
+@@ -2572,6 +2572,25 @@ static void quit_handler( int signal, siginfo_t *siginfo, void *sigcontext )
+ }
+ 
+ 
++/**********************************************************************
++ *		is_inside_syscall_frame
++ *
++ * On the way out of a syscall, the dispatcher points rsp into the syscall
++ * frame (to load the user's rsp, or for iretq) and, on macOS, restores the
++ * user's gs base with a system call while it's there. The thread is still
++ * in the syscall, but is_inside_syscall() only covers the kernel stack below
++ * the frame.
++ */
++static BOOL is_inside_syscall_frame( const ucontext_t *sigcontext )
++{
++    struct syscall_frame *frame = amd64_thread_data()->syscall_frame;
++    char *sp = (char *)RSP_sig(sigcontext);
++
++    return frame && sp > (char *)frame &&
++           sp < (char *)ntdll_get_thread_data()->kernel_stack + kernel_stack_size;
++}
++
++
+ /**********************************************************************
+  *		usr1_handler
+  *
+@@ -2581,14 +2600,16 @@ static void usr1_handler( int signal, siginfo_t *siginfo, void *sigcontext )
+ {
+     ucontext_t *ucontext = init_handler( sigcontext );
+ 
+-    if (is_inside_syscall( ucontext ))
++    if (is_inside_syscall( ucontext ) || is_inside_syscall_frame( ucontext ))
+     {
+         struct syscall_frame *frame = amd64_thread_data()->syscall_frame;
++        BOOL in_frame = is_inside_syscall_frame( ucontext );
++        ULONG_PTR sp = in_frame ? (ULONG_PTR)frame : RSP_sig(ucontext);
+         ULONG64 saved_compaction = 0;
+         I386_CONTEXT *wow_context;
+         struct xcontext *context;
+ 
+-        context = (struct xcontext *)(((ULONG_PTR)RSP_sig(ucontext) - 128 /* red zone */ - sizeof(*context)) & ~15);
++        context = (struct xcontext *)((sp - 128 /* red zone */ - sizeof(*context)) & ~15);
+         if ((char *)context < (char *)ntdll_get_thread_data()->kernel_stack)
+         {
+             ERR_(seh)( "kernel stack overflow.\n" );
+@@ -2618,6 +2639,8 @@ static void usr1_handler( int signal, siginfo_t *siginfo, void *sigcontext )
+             cpu->Flags |= WOW64_CPURESERVED_FLAG_RESET_STATE;
+         }
+         NtSetContextThread( GetCurrentThread(), &context->c );
++        /* The dispatcher may already have switched to the user's gs base. */
++        if (in_frame) leave_handler( ucontext );
+     }
+     else
+     {
