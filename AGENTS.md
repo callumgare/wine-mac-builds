@@ -451,6 +451,11 @@ projects.
   IMKCFRunLoopWakeUpReliable" and swallows every key. Wine's composition
   window is an ordinary popup (window_order/frame_ready like any other);
   without a CJK font in the prefix it's only a few points wide.
+  Metal view layers (view_layer): `tools/wmh-testhost/vk-clear.exe` clears
+  a Vulkan swap chain (MoltenVK) to one colour; the test host logs the
+  context id, and `show-layer <context>` shows it in a window with a
+  CALayerHost, in the same login session (a Screen Slots slot). A remote
+  layer can't be drawn offscreen, so check it with a screenshot.
 - Before blaming Wine for an input method problem, type the same keys into
   a minimal native view that implements `NSTextInputClient` and logs every
   call (a few dozen lines of Swift, launched as an app bundle in a slot),
