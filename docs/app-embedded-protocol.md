@@ -1,11 +1,13 @@
 # App-embedded Mac driver: host protocol
 
-Version 1, draft. The driver side is implemented in the macfixes 11.22
-patches `winemac-host-windows` (`winemac: HostWindows option`) and `winemac-host-displays` (displays), and has
-been tested in local test builds with `tools/wmh-testhost` and with Second
-Chance's host. No numbered build carries it yet. The protocol may change
-until the first build that does, and after that only by raising the
-version. The tables below say which messages are implemented.
+Version 1. The driver side is implemented in the macfixes patches
+`winemac-host-windows` (`winemac: HostWindows option`) and
+`winemac-host-displays` (displays), from 11.22, and has been tested with
+`tools/wmh-testhost` and with Second Chance's host. Published builds carry
+it from `wine-macfixes-11.22-build1`, so version 1 is fixed: a change that
+old hosts or builds would misread raises the version, and an addition
+either side can do without comes with a new feature bit (features unknown
+to one side are off). The tables below say which messages are implemented.
 
 ## What it's for
 
