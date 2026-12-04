@@ -33,11 +33,10 @@ Uncertain: macOS only (kqueue); other systems keep the old behaviour. The
  process a file descriptor isn't measured.
 Expects before it: ntdll-msync (context),
  ntdll-async-iosb-unwritable (context); in dlls/ntdll/unix/server.c
-Status: 10.0: 2026-11-22: in the second local test build (macfixes-10.0-build0
- of a243d7e, not published): server-gone passes (1 run); the full suite 51
- passed, 0 failed. It fails on macfixes-10.0-build7.
- 2026-11-26: diff refreshed (ntdll-d3dmetal-ms-abi-thunks dropped), so it
- applies at fuzz 0; code unchanged.
+Status: 10.0: 2026-11-22: server-gone passes (1 run); it fails on
+ macfixes-10.0-build7. 2026-11-26: diff refreshed
+ (ntdll-d3dmetal-ms-abi-thunks dropped), so it applies at fuzz 0; code
+ unchanged.
 
 diff --git a/dlls/ntdll/unix/server.c b/dlls/ntdll/unix/server.c
 --- a/dlls/ntdll/unix/server.c

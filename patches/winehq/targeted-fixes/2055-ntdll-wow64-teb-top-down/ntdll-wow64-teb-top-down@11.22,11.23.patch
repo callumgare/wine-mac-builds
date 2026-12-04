@@ -26,10 +26,10 @@ Uncertain: why the address matters to Armadillo. Windows 7 has the TEB and
  PEB just under 2G; later Windows versions place them lower (not
  checked), yet Armadillo works there. Two changes that both put
  them at 0x7ffdx000 fix it on Wine; the main stack stays low in both.
-Status: 11.22: 2026-11-16: ntdll.so rebuilt from macfixes-11.22 sources
- with this patch: the activator writes its licence (4 values, two runs)
- instead of the error; 32-bit TEB/PEB at 0x7ffda000/0x7ffdd000. Built in
- wine-macfixes-11.22-build2; same result in a fresh prefix.
+Status: 11.22: 2026-11-16: ntdll.so rebuilt from macfixes-11.22 sources with
+ this patch: the activator writes its licence (4 values, two runs) instead of
+ the error; 32-bit TEB/PEB at 0x7ffda000/0x7ffdd000. Same result in a fresh
+ prefix with wine-macfixes-11.22-build2.
  11.22: 2026-11-25: wow64-teb-peb-high passes on the quick build.
 
 diff --git a/dlls/ntdll/unix/virtual.c b/dlls/ntdll/unix/virtual.c

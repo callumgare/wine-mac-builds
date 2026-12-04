@@ -42,21 +42,20 @@ Uncertain: Kept modes are shared by all displays, not tied to the one
  size larger than one of them may overlap in the virtual layout.
 Related: win32u-emulated-mode-follows-display, win32u-registry-open-link
 No test: needs a display to be added or removed while Wine runs
-Status: 11.23: 2026-12-03: in wine-macfixes-11.23-build1. quick20261202T125837
- (meeka, plain driver, a D3D9 test program): switched to the kept mode at
- the unplug 3 of 3, 1920x1080 again after it exited 3 of 3. Second Chance
- on the same build, host mode: picture scaled straight after the unplug in
- Secrets Can Kill, White Wolf, Bioscopia and Webmaster (Old Clock: a fault
- in that host), and with the kept mode bigger than the
- remaining display; plain mode too
- 11.22: 2026-12-02: local quick build on meeka (macOS 26.7), plain
- driver, EmulateModeset, a virtual 2560x1440 main display removed with the
- other display at 1920x1080: ChangeDisplaySettingsEx(2560x1440) afterwards
- returned 0 and Wine reported 2560x1440 on the remaining display, 1 of 1
- (the previous build without the patch: -2, 1 of 1). The kept list held
- 2560x1440, and was empty after wineserver -k. D3D9 Reset to the old mode
- returned success with and without the patch, but didn't change the mode:
- not this path. Not seen: the scaled picture.
+Status: 11.23: 2026-12-03: quick20261202T125837 (same code as build1; meeka,
+ plain driver, a D3D9 test program): switched to the kept mode at the unplug 3
+ of 3, 1920x1080 again after it exited 3 of 3. Second Chance on the same
+ build, host mode: picture scaled straight after the unplug in Secrets Can
+ Kill, White Wolf, Bioscopia and Webmaster (Old Clock: a fault in that host),
+ and with the kept mode bigger than the remaining display; plain mode too
+ 11.22: 2026-12-02: local quick build on meeka (macOS 26.7), plain driver,
+ EmulateModeset, a virtual 2560x1440 main display removed with the other
+ display at 1920x1080: ChangeDisplaySettingsEx(2560x1440) afterwards returned
+ 0 and Wine reported 2560x1440 on the remaining display, 1 of 1 (the previous
+ build without the patch: -2, 1 of 1). The kept list held 2560x1440, and was
+ empty after wineserver -k. D3D9 Reset to the old mode returned success with
+ and without the patch, but didn't change the mode: not this path. Not seen:
+ the scaled picture.
 
 diff --git a/dlls/win32u/sysparams.c b/dlls/win32u/sysparams.c
 --- a/dlls/win32u/sysparams.c

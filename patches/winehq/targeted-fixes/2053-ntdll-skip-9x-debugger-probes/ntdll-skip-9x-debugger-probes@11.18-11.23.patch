@@ -32,15 +32,10 @@ Uncertain: it applies to every 32-bit program, since every one runs in
  SoftICE" (no such program known). Intel Macs use the same code segment
  and should need it too; not tested on one.
 Expects before it: ntdll-rosetta-fs-addr16 (context)
-Status: 11.21: built in macfixes-11.21-build3; not yet tried with the
- games (confirmed on 10.0, macfixes-10.0-build4, 2026-11-16).
- 11.22: built in macfixes-11.22-build1; not yet tried with the games.
- 11.22: 2026-11-25: softice-probe passes on the quick build, with two
- "skipped int" lines.
- 11.21: 2026-11-26: quick builds 20261126T005336 and T023339 (macOS 26.7.2,
- M1 Max): smoke and the regression suite passed
- 11.22: 2026-11-26: quick builds 20261126T002454 and T025644 (macOS 26.7.2,
- M1 Max): smoke and the regression suite passed
+Status: 11.21, 11.22: not tried with the games (confirmed on 10.0,
+ 2026-11-16).
+ 11.22: 2026-11-25: softice-probe passes on the quick build, with two "skipped
+ int" lines.
 
 diff --git a/dlls/ntdll/unix/signal_x86_64.c b/dlls/ntdll/unix/signal_x86_64.c
 index 9553ebf..264e98c 100644

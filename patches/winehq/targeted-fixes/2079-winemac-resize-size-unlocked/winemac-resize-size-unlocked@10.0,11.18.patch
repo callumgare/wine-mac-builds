@@ -25,7 +25,7 @@ No test: needs a live resize driven from macOS or a host; reproduced with
  waits for a GL thread that presents twice under the same lock
 Status: 10.0, 11.18: 2026-11-28: ported from 11.22 (plain driver context, no
  winemac-host-windows); window.c compile-checked with clang -fsyntax-only on
- each version; not yet in a build.
+ each version. Live resize not run on them.
 
 diff --git a/dlls/winemac.drv/window.c b/dlls/winemac.drv/window.c
 --- a/dlls/winemac.drv/window.c

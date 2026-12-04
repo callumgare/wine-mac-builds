@@ -40,17 +40,15 @@ Uncertain: what a program does when a 16-bit call fails; Budapi's
 Expects before it: ntdll-rosetta-refuse-ldt-entries (run time);
  NtSetLdtEntries refuses entries under Rosetta 2; without it, setting an
  entry stops the process instead
-Status: 11.22: 2026-11-18: host quick build on macOS 26.7.2 (Apple
- silicon): krnl386-attach passes; krnl386.exe16 loads, LoadLibrary16
- returns 2 and WOWCallback16Ex returns FALSE, each with its error in the
- log. On 11.22-build11 Webmaster works: Budapi.x32 and krnl386.exe16 load
- and stay loaded, with no #baRegister alert or Lingo error and no 16-bit
- err lines in two launches. Not yet tried with Bioscopia. krnl386-attach
- fails on 11.22-build9, before this patch (error 998 after the fault at
- krnl386.exe16+0x21d54).
- 11.21: 2026-11-18: ported from 11.22 (applies unchanged); not yet in a
- build. krnl386-attach fails on macfixes-11.21-build8, before this patch
- (error 998).
+Status: 11.22: 2026-11-18: host quick build on macOS 26.7.2 (Apple silicon):
+ krnl386-attach passes; krnl386.exe16 loads, LoadLibrary16 returns 2 and
+ WOWCallback16Ex returns FALSE, each with its error in the log. On
+ 11.22-build11 Webmaster works: Budapi.x32 and krnl386.exe16 load and stay
+ loaded, with no #baRegister alert or Lingo error and no 16-bit err lines in
+ two launches. Not tried with Bioscopia. krnl386-attach fails on 11.22-build9,
+ before this patch (error 998 after the fault at krnl386.exe16+0x21d54).
+ 11.21: 2026-11-18: ported from 11.22 (applies unchanged). krnl386-attach
+ fails on macfixes-11.21-build8, before this patch (error 998).
 
 diff --git a/dlls/krnl386.exe16/kernel.c b/dlls/krnl386.exe16/kernel.c
 index 58a0d79..9bd10c4 100644

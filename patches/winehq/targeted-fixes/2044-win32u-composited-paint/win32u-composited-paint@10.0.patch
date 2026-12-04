@@ -37,7 +37,6 @@ Uncertain: which program CrossOver wrote it for, and whether Windows behaves
  projectors made no PeekMessage call with those flags (or the pre-Windows
  8 value) and had no WS_EX_COMPOSITED window (relay probe, Sikarugir
  10.0_8, macOS 26.7.2, 2026-11-26); Steam's client wasn't tried.
-Status: 10.0: 2026-11-15: not yet built (no later record)
 
 diff --git a/dlls/win32u/message.c b/dlls/win32u/message.c
 index 2f1e14c..72a802e 100644

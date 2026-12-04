@@ -22,13 +22,12 @@ Uncertain: what native d3dx9 returns for a rectangle narrower than one
  conformance test in dlls/d3dx9_36/tests would need that checked first.
 Status: 11.22: 2026-11-27: tests/regress/d3dx9-wordbreak-narrow fails on
  macfixes 11.22-build0 and passes in a quick build with this patch; White
- Wolf's peg-board save loads there 1 of 1 (build0 hung 2 of 2). Not in a
- full build; Windows not tested.
+ Wolf's peg-board save loads there 1 of 1 (build0 hung 2 of 2). Windows not
+ tested.
  11.21: 2026-11-27: applies unchanged; the test fails on 11.21-build0 and
- passes in a quick build. Not in a full build.
- 10.0: 2026-11-27: applies unchanged; the test fails on 10.0-build0 and
- passes in a quick build. 10.0 loads a game's own d3dx9 (--prefer-native).
- Not in a full build.
+ passes in a quick build.
+ 10.0: 2026-11-27: applies unchanged; the test fails on 10.0-build0 and passes
+ in a quick build. 10.0 loads a game's own d3dx9 (--prefer-native).
 
 diff --git a/dlls/d3dx9_36/font.c b/dlls/d3dx9_36/font.c
 --- a/dlls/d3dx9_36/font.c

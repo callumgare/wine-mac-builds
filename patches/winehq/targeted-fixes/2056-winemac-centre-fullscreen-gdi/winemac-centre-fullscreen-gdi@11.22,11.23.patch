@@ -32,10 +32,9 @@ Uncertain: that the black bars now go when the window leaves fullscreen:
  read from the code, not seen.
 Related: winemac-raw-client-surface-backing; the GL and GDI halves of a
  fullscreen picture under EmulateModeset
-Status: 11.22: 2026-11-16: built in wine-macfixes-11.22-build3: Bioscopia's
- picture is centred with black bars (Second Chance integration run). The
- test program's frame fills rows 96-672 between black bars (at the top
- without the patch).
+Status: 11.22: 2026-11-16: Bioscopia's picture is centred with black bars
+ (Second Chance integration run). The test program's frame fills rows 96-672
+ between black bars (at the top without the patch).
 
 diff --git a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
 index 5f4c615..38b12b0 100644

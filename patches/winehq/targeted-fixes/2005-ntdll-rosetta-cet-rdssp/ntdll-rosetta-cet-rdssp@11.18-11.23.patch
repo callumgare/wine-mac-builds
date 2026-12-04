@@ -43,16 +43,8 @@ Uncertain: which programs run the non-CET 0F 1E forms (compilers use 0F
  1F for NOPs); which macOS versions between 12 and 26 fault on which
  forms; whether Rosetta raises an invalid opcode for the 16-bit-addressed
  forms (0x67 in 32-bit code), which the handler decodes but no test runs
-Status: 11.21: 2026-11-26: instruction length decoded from ModRM, SIB and
- displacement; the scan stops at an 0F not followed by 1E; not yet
- in a build
- 11.22: 2026-11-26: instruction length decoded from ModRM, SIB and
- displacement; the scan stops at an 0F not followed by 1E; not yet
- in a build
- 11.21: 2026-11-26: quick builds 20261126T005336 and T023339 (macOS 26.7.2,
- M1 Max): smoke and the regression suite passed
- 11.22: 2026-11-26: quick builds 20261126T002454 and T025644 (macOS 26.7.2,
- M1 Max): smoke and the regression suite passed
+Status: 11.21, 11.22: 2026-11-26: instruction length decoded from ModRM, SIB
+ and displacement; the scan stops at an 0F not followed by 1E
 
 diff --git a/dlls/ntdll/unix/signal_x86_64.c b/dlls/ntdll/unix/signal_x86_64.c
 --- a/dlls/ntdll/unix/signal_x86_64.c

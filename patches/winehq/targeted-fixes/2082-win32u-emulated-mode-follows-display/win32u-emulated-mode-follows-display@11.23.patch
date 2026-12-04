@@ -34,20 +34,18 @@ Uncertain: The host-mode case (the notched MacBook) is reasoned from
  ChangeDisplaySettingsEx and DM_POSITION while the host layout changes.
 Related: win32u-registry-open-link
 No test: needs a display to be added or removed while Wine runs
-Status: 11.23: 2026-12-03: in wine-macfixes-11.23-build1. Second Chance on
- quick20261202T125837 (same code), meeka, a virtual main display removed
- under 6 fullscreen games, host mode and plain: the remaining display
- primary at 0,0 in every run
- 11.22: 2026-12-02: local quick build on meeka (macOS 26.7), plain
- driver, EmulateModeset: a virtual main display removed under a
- fullscreen popup, the remaining display primary at 0,0 2 of 2; the
- virtual display's own mode changed 2560x1440 to 2560x1368, Wine reported
- 2560x1368 2 of 2 (without the size rule 2560x1440, 2 of 2); White Wolf
- at 800x600 on the removed display, the remaining display primary at 0,0
- 1 of 1. 2026-12-02: Second Chance on kiya (notched MacBook, host mode),
- a virtual main display removed under a fullscreen game: no 945/982
- scaling in 5 of 5 games (Old Clock, White Wolf, Bioscopia, Webmaster,
- Iji; 1 run each); not yet in a release build
+Status: 11.23: 2026-12-03: Second Chance on quick20261202T125837 (same code as
+ build1), meeka, a virtual main display removed under 6 fullscreen games, host
+ mode and plain: the remaining display primary at 0,0 in every run
+ 11.22: 2026-12-02: local quick build on meeka (macOS 26.7), plain driver,
+ EmulateModeset: a virtual main display removed under a fullscreen popup, the
+ remaining display primary at 0,0 2 of 2; the virtual display's own mode
+ changed 2560x1440 to 2560x1368, Wine reported 2560x1368 2 of 2 (without the
+ size rule 2560x1440, 2 of 2); White Wolf at 800x600 on the removed display,
+ the remaining display primary at 0,0 1 of 1. 2026-12-02: Second Chance on
+ kiya (notched MacBook, host mode), a virtual main display removed under a
+ fullscreen game: no 945/982 scaling in 5 of 5 games (Old Clock, White Wolf,
+ Bioscopia, Webmaster, Iji; 1 run each)
 
 diff --git a/dlls/win32u/sysparams.c b/dlls/win32u/sysparams.c
 --- a/dlls/win32u/sysparams.c

@@ -29,9 +29,8 @@ Uncertain: why the address matters to Armadillo. Windows 7 has the TEB and
  PEB just under 2G; later Windows versions place them lower (not
  checked), yet Armadillo works there. Two changes that both put
  them at 0x7ffdx000 fix it on Wine; the main stack stays low in both.
-Status: 11.21: 2026-11-16: built in wine-macfixes-11.21-build4; the
- activator writes its licence (4 values) in a fresh prefix, with no error
- box.
+Status: 11.21: 2026-11-16: the activator writes its licence (4 values) in a
+ fresh prefix, with no error box.
 
 diff --git a/dlls/ntdll/unix/virtual.c b/dlls/ntdll/unix/virtual.c
 index 46e761e..ee83fc9 100644

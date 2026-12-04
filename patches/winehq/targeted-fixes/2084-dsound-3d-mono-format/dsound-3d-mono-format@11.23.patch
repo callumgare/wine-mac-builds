@@ -21,11 +21,10 @@ Programs: Nancy Drew: The Secret of Shadow Ranch (disc and Steam),
  (the mixer faulting on a NULL buffer: DSOUND.dll+0xdde4)
 Seen on: macOS 15.6.1 (M2 Pro, Second Chance, macfixes 11.22 build1,
  2026-12-01)
-Status: 11.23: 2026-12-03: in wine-macfixes-11.23-build1; dsound-3d-mono passed
- (failed 3 of 3 on macfixes 11.22). Second Chance on quick20261202T082715
- (same code), a real mono 16 kHz output (BlackHole): Shadow Ranch (disc and
- Steam), Blackmoor Manor, Old Clock and Blue Moon ran without a crash, 5 of
- 5
+Status: 11.23: 2026-12-03: dsound-3d-mono passes in build1 (failed 3 of 3 on
+ macfixes 11.22). Second Chance on quick20261202T082715 (same code), a real
+ mono 16 kHz output (BlackHole): Shadow Ranch (disc and Steam), Blackmoor
+ Manor, Old Clock and Blue Moon ran without a crash, 5 of 5
 
 diff --git a/dlls/dsound/sound3d.c b/dlls/dsound/sound3d.c
 index 554d1de..b7ec1a6 100644

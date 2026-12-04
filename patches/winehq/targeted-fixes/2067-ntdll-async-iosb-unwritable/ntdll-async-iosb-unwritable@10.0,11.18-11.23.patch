@@ -32,14 +32,14 @@ Uncertain: the APC's callback can also write the program's buffer (a read's
  the same code; why Steam reaches it only on 11.x isn't known. That Windows
  drops a status block it can't write is from how its I/O manager is
  described, not measured.
-Status: 11.22: 2026-11-19: not yet in a build. Swapped into 11.22-build12
- (macOS 26.7.2): async-iosb-decommitted passes (i686, x86_64), hangs
- without it; the rest of the suite passes. With Steam (macOS 15.6.1, that
- tree packed as a release): Steam updated twice, started and signed in.
- 11.21: 2026-11-19: ported from 11.22 (applies unchanged); not yet in a
- build. async-iosb-decommitted hangs on macfixes-11.21-build8.
- 10.0: 2026-11-19: ported from 11.22 (applies unchanged); not yet in a
- build. async-iosb-decommitted hangs on macfixes-10.0-build7.
+Status: 11.22: 2026-11-19: swapped into 11.22-build12 (macOS 26.7.2):
+ async-iosb-decommitted passes (i686, x86_64), hangs without it; the rest of
+ the suite passes. With Steam (macOS 15.6.1, that tree packed as a release):
+ Steam updated twice, started and signed in.
+ 11.21: 2026-11-19: ported from 11.22 (applies unchanged).
+ async-iosb-decommitted hangs on macfixes-11.21-build8.
+ 10.0: 2026-11-19: ported from 11.22 (applies unchanged).
+ async-iosb-decommitted hangs on macfixes-10.0-build7.
 
 diff --git a/dlls/ntdll/unix/server.c b/dlls/ntdll/unix/server.c
 --- a/dlls/ntdll/unix/server.c

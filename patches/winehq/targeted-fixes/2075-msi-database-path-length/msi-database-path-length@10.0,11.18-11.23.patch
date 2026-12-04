@@ -31,13 +31,9 @@ Known issues: the second GetCurrentDirectoryW isn't checked: if another
 Uncertain: The path held for a Unix name stays "<current directory>\<Unix
  path>", as before; nothing found uses it to open the file again.
 Status: 11.22: 2026-11-22: in host15 (host14 + this patch): Second Chance's
- disc set on meeka passed 36 of 36; msi-unix-path passes (i686, x86_64)
- and fails on host14 without it
- 11.21: 2026-11-22: in a local test build (macfixes-11.21-build0, not
- published): msi-unix-path passes (i686, x86_64); suite 51 passed, 0 failed
- 10.0: 2026-11-22: in a local test build (macfixes-10.0-build0 of a243d7e,
- not published): msi-unix-path passes (i686, x86_64); suite 51 passed,
- 0 failed
+ disc set on meeka passed 36 of 36; msi-unix-path passes (i686, x86_64) and
+ fails on host14 without it
+ 11.21, 10.0: 2026-11-22: msi-unix-path passes (i686, x86_64)
 
 diff --git a/dlls/msi/database.c b/dlls/msi/database.c
 --- a/dlls/msi/database.c

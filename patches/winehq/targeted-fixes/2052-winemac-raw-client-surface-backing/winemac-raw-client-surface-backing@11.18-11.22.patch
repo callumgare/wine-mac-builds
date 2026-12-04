@@ -23,8 +23,8 @@ Programs: White Wolf: its OpenGL picture is zoomed and cropped after it
  changes the display mode (Wine 11, EmulateModeset)
 Related: winemac-centre-fullscreen-gdi; the GL and GDI halves of a
  fullscreen picture under EmulateModeset
-Status: 11.21: 2026-11-16: built in macfixes-11.21-build2; confirmed: White
- Wolf's picture is no longer zoomed (Second Chance integration run).
+Status: 11.21: 2026-11-16: confirmed: White Wolf's picture is no longer zoomed
+ (Second Chance integration run).
 
 diff --git a/dlls/winemac.drv/opengl.c b/dlls/winemac.drv/opengl.c
 index a67010a..e5e50dc 100644

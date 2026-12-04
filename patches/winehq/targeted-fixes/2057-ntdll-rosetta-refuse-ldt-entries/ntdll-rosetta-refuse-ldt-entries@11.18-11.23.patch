@@ -29,12 +29,11 @@ Uncertain: measured on macOS 26.7.2 only. A program whose LDT entry is a
  flat 32-bit data segment would work under Rosetta and is now refused, as
  on Wine 10.
 Expects before it: ntdll-is-apple-silicon; is_apple_silicon()
-Status: 11.22: 2026-11-16: built in wine-macfixes-11.22-build4;
- ldt-program-selector hangs on build3 and passes on build4. Bioscopia
- passes on build4 (Second Chance integration run on meeka): no LDT error,
- picture centred. 2026-11-25: the quick build returns 0xc0000002.
- 11.21: 2026-11-16: built in wine-macfixes-11.21-build5;
- ldt-program-selector passes there. Not yet tried with Bioscopia.
+Status: 11.22: 2026-11-16: ldt-program-selector hangs on build3 and passes on
+ build4. Bioscopia passes on build4 (Second Chance integration run on meeka):
+ no LDT error, picture centred. 2026-11-25: the quick build returns
+ 0xc0000002.
+ 11.21: 2026-11-16: ldt-program-selector passes. Not tried with Bioscopia.
 
 diff --git a/dlls/ntdll/unix/virtual.c b/dlls/ntdll/unix/virtual.c
 index dfa8f2f..b608594 100644

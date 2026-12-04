@@ -29,17 +29,15 @@ Programs: Nancy Drew: The White Wolf of Icicle Creek, The Secret of the Old
 Seen on: macOS 26.7, M1 Max (meeka), with a virtual display; MacBook with a
  Dell (kiya)
 No test: needs a display to be added or removed while Wine runs
-Status: 11.23: 2026-12-03: in wine-macfixes-11.23-build1. Second Chance on
- quick20261202T125837 (same code), meeka, a virtual main display removed
- under 6 fullscreen games: no WinDisc fallback in any
- 11.22: 2026-12-02: local quick builds on meeka (macOS 26.7), a
- fullscreen popup on a virtual main display that was then removed: build1
- fell back to WinDisc 1024x768 2 of 2, with this patch 0 of 3 (the
- remaining display was left at 2560,0 until
- win32u-emulated-mode-follows-display). 2026-12-02: Second Chance on
- kiya (host mode), with the other two display patches: no WinDisc
- fallback and no find_monitor_from_path in 6 of 6 games; not yet in a
- release build
+Status: 11.23: 2026-12-03: Second Chance on quick20261202T125837 (same code as
+ build1), meeka, a virtual main display removed under 6 fullscreen games: no
+ WinDisc fallback in any
+ 11.22: 2026-12-02: local quick builds on meeka (macOS 26.7), a fullscreen
+ popup on a virtual main display that was then removed: build1 fell back to
+ WinDisc 1024x768 2 of 2, with this patch 0 of 3 (the remaining display was
+ left at 2560,0 until win32u-emulated-mode-follows-display). 2026-12-02:
+ Second Chance on kiya (host mode), with the other two display patches: no
+ WinDisc fallback and no find_monitor_from_path in 6 of 6 games
 
 diff --git a/dlls/win32u/font.c b/dlls/win32u/font.c
 --- a/dlls/win32u/font.c

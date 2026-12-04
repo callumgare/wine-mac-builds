@@ -41,14 +41,9 @@ Uncertain: everything about the M3 behaviour comes from CrossOver's
  M3, so neither copy's thunk has been seen to act
 No test: needs an M3: on M1 and M2 Rosetta's signal contexts carry the
  right MXCSR, so a test passes either way
-Status: 11.23: 2026-12-03: in wine-macfixes-11.23-build1 (host build, meeka, macOS
- 26.7.2): smoke and the regression suite passed. Second Chance's
- integration run on quick20261202T082715 (same code): 85 of 87 games
- passed, both failures also on 11.22
- 11.21: 2026-11-26: quick builds 20261126T005336 and T023339 (macOS 26.7.2,
- M1 Max): smoke and the regression suite passed
- 11.22: 2026-11-26: quick builds 20261126T002454 and T025644 (macOS 26.7.2,
- M1 Max): smoke and the regression suite passed
+Status: 11.23: 2026-12-03: Second Chance's integration run on
+ quick20261202T082715 (same code as build1): 85 of 87 games passed, both
+ failures also on 11.22
 
 diff --git a/dlls/ntdll/unix/signal_x86_64.c b/dlls/ntdll/unix/signal_x86_64.c
 index d47d52f..af81e7b 100644
