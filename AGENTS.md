@@ -342,7 +342,12 @@ projects.
   a guess: oahd was only 86 minutes old at the panic, which our launch
   rates don't explain). The count isn't always kept: 1.5 hours after a
   reboot, with no translated work running, it fell from 12,220 to 9,900
-  in 7 minutes (meeka, 2026-12-05 20:50).
+  in 7 minutes (meeka, 2026-12-05 20:50). A host build's compile adds
+  them fast, though: from about 9,900 at 20:50 to 159,000 at 21:36, over
+  CI's host build of macfixes 11.9 (22 minutes) and the first 15 minutes
+  of 11.8's, about 2,500 a minute while compiling, and none went when the
+  build stopped. So a reboot leaves room for about two x86_64 host builds
+  before `check_oahd` stops them, and the panic comes after five or six.
 - Rosetta's behaviour can often be measured without Wine: a native
   x86_64 program (`clang -arch x86_64`) that forks a child, gets its task
   port (set a receive port as the bootstrap special port before `fork`;
