@@ -319,6 +319,17 @@ projects.
   (`wine_dbg_printf`) hang; 11.x copes. Use `write(2, ...)` there. Found
   with `sample <pid>` on a process that should have exited: the thread
   sat in `wine_dbg_printf` (`ntdll-exit-with-server`'s 10.0 copy).
+- A kernel panic "Cannot grow ipc space beyond IVAC_ENTRIES_MAX. Some
+  process is leaking vouchers" in `oahd` (Rosetta's daemon) comes from
+  launching many x86_64 processes, not from Wine itself. On macOS 27.2.1
+  oahd keeps about one Mach port for every translated process launched,
+  and launches of native programs don't count. `top -l1 -stats
+  pid,command,ports` shows oahd's count. It rose from 29 to 1697 over 1000
+  `arch -x86_64` launches and stayed there (meeka and kiya, 2026-12-05).
+  An x86_64 build runs its toolchain's clang and ccache translated, so
+  back-to-back host builds push oahd towards the limit. meeka panicked
+  this way 12 minutes into CI's host build of macfixes 11.9 (2026-12-05
+  07:41, after a night of host builds).
 - Rosetta's behaviour can often be measured without Wine: a native
   x86_64 program (`clang -arch x86_64`) that forks a child, gets its task
   port (set a receive port as the bootstrap special port before `fork`;
