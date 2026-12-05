@@ -66,8 +66,20 @@ for tag in "${TAGS[@]}"; do
     [[ -z "$BUILT" || "$BUILT" == "$COMMIT" ]] || die "$tag was built from $COMMIT, the others from $BUILT"
     BUILT="$COMMIT"
 done
+# GitHub marks the most recently published release "Latest". A build of an
+# older Wine version than the current Latest's (a backfill) mustn't take it.
+wine_version() { sed -E 's/^.*-([0-9]+\.[0-9]+)-build[0-9]+-macos-.*$/\1/' <<< "$1"; }
+LATEST="$(gh api "repos/$REPO/releases/latest" --jq .tag_name 2>/dev/null || true)"
+latest=()
+if [[ -n "$LATEST" ]]; then
+    have="$(wine_version "$LATEST")" new="$(wine_version "${TAGS[0]}")"
+    if [[ "$new" != "$have" && "$(printf '%s\n%s\n' "$new" "$have" | sort -V | tail -1)" == "$have" ]]; then
+        latest=(--latest=false)
+        echo "Wine $new is older than the Latest release's ($LATEST): not marking it Latest"
+    fi
+fi
 for TAG in "${TAGS[@]}"; do
     echo "Publishing $TAG at $BUILT"
-    gh release edit "$TAG" -R "$REPO" --target "$BUILT" --draft=false
+    gh release edit "$TAG" -R "$REPO" --target "$BUILT" --draft=false ${latest[@]+"${latest[@]}"}
     gh release view "$TAG" -R "$REPO" --json tagName,isDraft,url --jq '"\(.tagName) draft=\(.isDraft) \(.url)"'
 done
