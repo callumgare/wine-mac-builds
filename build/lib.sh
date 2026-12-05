@@ -367,7 +367,9 @@ load_toolchain() {
 check_oahd() {
     local max="${1:-${WMB_OAHD_MAX_PORTS:-160000}}" ports
     [[ $max -gt 0 ]] || return 0
-    ports="$(top -l1 -stats command,ports 2>/dev/null | awk '$1 == "oahd" { print $2 + 0; exit }')"
+    # awk reads all of top's output: exiting at the match can leave top to
+    # die of SIGPIPE, which pipefail makes the step's exit status (141).
+    ports="$(top -l1 -stats command,ports 2>/dev/null | awk '$1 == "oahd" && !n { print $2 + 0; n = 1 }')"
     [[ -n $ports ]] || return 0
     [[ $ports -le $max ]] ||
         die "oahd holds $ports ports, over $max: restart it (tools/oahd-reset) or reboot before more x86_64 work, or the kernel may panic (WMB_OAHD_MAX_PORTS and WMB_OAHD_COMPILE_MAX_PORTS override)"
