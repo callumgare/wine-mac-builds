@@ -3,7 +3,7 @@ Summary: Move sound to the Mac's new default output device when it changes
 Category: system
 Kind: fix
 Origin: wine-mac-builds
-Upstream: candidate (not drafted)
+Upstream: candidate (draft in .local/bug-reports/)
 Why: winecoreaudio ties each stream's audio unit to the device that was
  the Mac's default output when mmdevapi listed the endpoints, and nothing
  watches for the default changing. When the user connects earbuds or
