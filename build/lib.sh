@@ -370,7 +370,7 @@ check_oahd() {
     ports="$(top -l1 -stats command,ports 2>/dev/null | awk '$1 == "oahd" { print $2 + 0; exit }')"
     [[ -n $ports ]] || return 0
     [[ $ports -le $max ]] ||
-        die "oahd holds $ports ports, over $max: restart it (sudo killall oahd, with nothing translated running) or reboot before more x86_64 work, or the kernel may panic (WMB_OAHD_MAX_PORTS and WMB_OAHD_COMPILE_MAX_PORTS override)"
+        die "oahd holds $ports ports, over $max: restart it (tools/oahd-reset) or reboot before more x86_64 work, or the kernel may panic (WMB_OAHD_MAX_PORTS and WMB_OAHD_COMPILE_MAX_PORTS override)"
     log "oahd holds $ports ports (limit $max)"
 }
 

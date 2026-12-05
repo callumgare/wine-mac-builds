@@ -339,7 +339,9 @@ projects.
   launch, holding a few dozen ports, and Rosetta carries on (meeka,
   2026-12-05 21:50: 135,000 ports to 31). `launchctl kickstart -k
   system/com.apple.oahd` is refused under SIP ("Operation not permitted
-  while System Integrity Protection is engaged").
+  while System Integrity Protection is engaged"). `tools/oahd-reset`
+  does the killall when oahd holds more than 30,000 ports (`--min`), and
+  only when no translated process is running; otherwise it lists them.
   `check_oahd` (lib.sh) stops each step that would run under Rosetta
   while oahd holds more than `WMB_OAHD_MAX_PORTS` ports (default
   160,000), and a full x86_64 compile from starting unless it holds fewer

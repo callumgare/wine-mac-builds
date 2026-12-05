@@ -1,0 +1,111 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: LGPL-2.1-or-later
+"""oahd-reset: clear the Mach vouchers Rosetta's daemon has collected.
+
+    tools/oahd-reset [--min PORTS]
+
+On macOS 27.2.1 oahd keeps a voucher for every translated (x86_64) process
+launched, and the kernel panics when the system's voucher table fills
+(AGENTS.md, "Debugging techniques"; lib.sh, check_oahd). Killing oahd
+releases them; launchd starts a new one on the next translated launch.
+
+When oahd holds more than PORTS ports (default WMB_OAHD_COMPILE_MAX_PORTS,
+or 30000, the room compile.sh wants), this checks that no translated
+process is running and then runs `sudo killall oahd`. If any are running,
+it lists them and kills nothing: stop them first. Run it natively, not
+from a shell under Rosetta.
+
+Exits 0 when oahd was reset or didn't need it, 1 when translated processes
+are running, 2 on other errors.
+
+Standard library only.
+"""
+
+import argparse
+import ctypes
+import os
+import subprocess
+import sys
+import time
+
+P_TRANSLATED = 0x20000
+libc = ctypes.CDLL(None, use_errno=True)
+
+
+def translated(pid):
+    """Whether the process runs under Rosetta (kinfo_proc's p_flag)."""
+    mib = (ctypes.c_int * 4)(1, 14, 1, pid)  # CTL_KERN, KERN_PROC, KERN_PROC_PID
+    buf = ctypes.create_string_buffer(1024)
+    size = ctypes.c_size_t(len(buf))
+    if libc.sysctl(mib, 4, buf, ctypes.byref(size), None, 0) != 0 or not size.value:
+        return False  # gone, or not ours to read
+    return bool(int.from_bytes(buf.raw[32:36], "little") & P_TRANSLATED)
+
+
+def oahd_ports():
+    """oahd's port count from top (no sudo), or None when it isn't running."""
+    out = subprocess.run(["top", "-l1", "-stats", "command,ports"],
+                         capture_output=True, text=True).stdout
+    for line in out.splitlines():
+        f = line.split()
+        if len(f) >= 2 and f[0] == "oahd":
+            return int(f[1].rstrip("+-*"))
+    return None
+
+
+def processes():
+    out = subprocess.run(["ps", "-Ao", "pid=,ppid=,user=,args="],
+                         capture_output=True, text=True).stdout
+    for line in out.splitlines():
+        pid, ppid, user, args = (line.split(None, 3) + [""])[:4]
+        yield int(pid), int(ppid), user, args
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--min", type=int,
+                    default=int(os.environ.get("WMB_OAHD_COMPILE_MAX_PORTS", 30000)),
+                    help="reset only above this many ports (0: always)")
+    a = ap.parse_args()
+
+    if translated(os.getpid()):
+        sys.exit("oahd-reset: running under Rosetta, so it counts itself; "
+                 "run it natively (arch -arm64 tools/oahd-reset)")
+    ports = oahd_ports()
+    if ports is None:
+        print("oahd isn't running: nothing to clear")
+        return 0
+    if ports <= a.min:
+        print(f"oahd holds {ports} ports, not over {a.min}: left alone")
+        return 0
+
+    running = [p for p in processes() if translated(p[0])]
+    if running:
+        n = len(running)
+        print(f"oahd holds {ports} ports, but {n} translated "
+              f"process{'es are' if n != 1 else ' is'} running; stop "
+              f"{'them' if n != 1 else 'it'} first:")
+        print(f"{'PID':>7} {'PPID':>7} {'USER':<12} COMMAND")
+        for pid, ppid, user, args in running:
+            print(f"{pid:>7} {ppid:>7} {user:<12} {args[:150]}")
+        return 1
+
+    print(f"oahd holds {ports} ports and nothing translated is running: "
+          "sudo killall oahd")
+    if subprocess.run(["sudo", "killall", "oahd"]).returncode != 0:
+        sys.exit("oahd-reset: sudo killall oahd failed")
+    time.sleep(2)
+    after = oahd_ports()
+    print("oahd not running now; launchd starts it on the next translated launch"
+          if after is None else f"oahd now holds {after} ports")
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except SystemExit as e:
+        if isinstance(e.code, str):
+            print(e.code, file=sys.stderr)
+            sys.exit(2)
+        raise
