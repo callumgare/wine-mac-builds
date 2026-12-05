@@ -34,7 +34,11 @@ Status: 11.23: 2026-12-05: x86_64 quick build, meeka (macOS 27.2.1),
  tools/audio-tone in a Screen Slots slot: followed 4 of 4 switches while
  playing (speakers, Steam Streaming Speakers, HDMI display and back; the
  tone's level kept), 1 of 1 while stopped; a stream on another endpoint
- stayed on it through 1 switch. Not yet tried with a game
+ stayed on it through 1 switch
+ 11.23: 2026-12-05: Second Chance, a DirectSound game (Direct3D 9,
+ x86_64 under Rosetta) in a slot on meeka: followed 5 of 5 switches,
+ each within a second, level kept; without the patch 0 of 4. Unplugging
+ the device in use not tried
 
 diff --git a/dlls/winecoreaudio.drv/coreaudio.c b/dlls/winecoreaudio.drv/coreaudio.c
 --- a/dlls/winecoreaudio.drv/coreaudio.c
