@@ -338,16 +338,20 @@ projects.
   kickstart -k system/com.apple.oahd`, with nothing translated running)
   should too, as its rights go when it exits, but hasn't been tried.
   `check_oahd` (lib.sh) stops each step that would run under Rosetta
-  while oahd holds more than `WMB_OAHD_MAX_PORTS` ports (default 150,000,
-  a guess: oahd was only 86 minutes old at the panic, which our launch
-  rates don't explain). The count isn't always kept: 1.5 hours after a
+  while oahd holds more than `WMB_OAHD_MAX_PORTS` ports (default
+  100,000). The count isn't always kept: 1.5 hours after a
   reboot, with no translated work running, it fell from 12,220 to 9,900
   in 7 minutes (meeka, 2026-12-05 20:50). A host build's compile adds
   them fast, though: from about 9,900 at 20:50 to 159,000 at 21:36, over
   CI's host build of macfixes 11.9 (22 minutes) and the first 15 minutes
   of 11.8's, about 2,500 a minute while compiling, and none went when the
-  build stopped. So a reboot leaves room for about two x86_64 host builds
-  before `check_oahd` stops them, and the panic comes after five or six.
+  build stopped. At that rate oahd, 86 minutes old at
+  the panic, held at most about 215,000 (unless that build launched
+  processes faster), well short of 524,288: the
+  table is the whole system's, so other processes' vouchers count too,
+  and oahd's count understates how full it is. Hence the default of
+  100,000, which leaves room for about one x86_64 host build after a
+  reboot.
 - Rosetta's behaviour can often be measured without Wine: a native
   x86_64 program (`clang -arch x86_64`) that forks a child, gets its task
   port (set a receive port as the bootstrap special port before `fork`;

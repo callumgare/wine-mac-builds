@@ -353,13 +353,16 @@ load_toolchain() {
 }
 
 # check_oahd: stop before a step that runs under Rosetta when oahd, Rosetta's
-# daemon, holds more than WMB_OAHD_MAX_PORTS ports (default 150000; 0 skips).
+# daemon, holds more than WMB_OAHD_MAX_PORTS ports (default 100000; 0 skips).
 # On macOS 27.2.1 it keeps a Mach voucher for every translated process
 # launched, and XNU panics when the system's voucher table would grow past
-# 524,288 entries (AGENTS.md, "Debugging techniques"). Restarting oahd or
+# 524,288 entries (AGENTS.md, "Debugging techniques"). That table is the
+# whole system's, so the limit is well under 524,288: meeka panicked with
+# oahd holding at most about 215,000 if it gained them no faster than
+# a host build does now. Restarting oahd or
 # rebooting clears them. top reads the count without sudo.
 check_oahd() {
-    local max="${WMB_OAHD_MAX_PORTS:-150000}" ports
+    local max="${WMB_OAHD_MAX_PORTS:-100000}" ports
     [[ $max -gt 0 ]] || return 0
     ports="$(top -l1 -stats command,ports 2>/dev/null | awk '$1 == "oahd" { print $2 + 0; exit }')"
     [[ -n $ports ]] || return 0
