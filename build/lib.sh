@@ -352,12 +352,29 @@ load_toolchain() {
     TC="$WMB_TOOLCHAINS_DIR/$id"
 }
 
+# check_oahd: stop before a step that runs under Rosetta when oahd, Rosetta's
+# daemon, holds more than WMB_OAHD_MAX_PORTS ports (default 150000; 0 skips).
+# On macOS 27.2.1 it keeps a Mach voucher for every translated process
+# launched, and XNU panics when the system's voucher table would grow past
+# 524,288 entries (AGENTS.md, "Debugging techniques"). Restarting oahd or
+# rebooting clears them. top reads the count without sudo.
+check_oahd() {
+    local max="${WMB_OAHD_MAX_PORTS:-150000}" ports
+    [[ $max -gt 0 ]] || return 0
+    ports="$(top -l1 -stats command,ports 2>/dev/null | awk '$1 == "oahd" { print $2 + 0; exit }')"
+    [[ -n $ports ]] || return 0
+    [[ $ports -le $max ]] ||
+        die "oahd holds $ports ports, over $max: restart it (sudo launchctl kickstart -k system/com.apple.oahd, with nothing translated running) or reboot before more x86_64 work, or the kernel may panic (WMB_OAHD_MAX_PORTS overrides)"
+    log "oahd holds $ports ports (limit $max)"
+}
+
 # Re-run this script under Rosetta on Apple silicon, so Wine's configure
 # sees an x86_64 host (it takes the host from uname -m). Note that Xcode's
 # clang still targets arm64 by default under Rosetta, so compilers must be
 # given -arch x86_64 explicitly anyway.
 require_x86_64() {
     if [[ "$(uname -m)" != "x86_64" ]]; then
+        check_oahd
         exec arch -x86_64 /bin/bash "$0" "$@"
     fi
 }

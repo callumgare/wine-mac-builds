@@ -337,6 +337,12 @@ projects.
   of host builds). A reboot clears it; restarting oahd (`sudo launchctl
   kickstart -k system/com.apple.oahd`, with nothing translated running)
   should too, as its rights go when it exits, but hasn't been tried.
+  `check_oahd` (lib.sh) stops each step that would run under Rosetta
+  while oahd holds more than `WMB_OAHD_MAX_PORTS` ports (default 150,000,
+  a guess: oahd was only 86 minutes old at the panic, which our launch
+  rates don't explain). The count isn't always kept: 1.5 hours after a
+  reboot, with no translated work running, it fell from 12,220 to 9,900
+  in 7 minutes (meeka, 2026-12-05 20:50).
 - Rosetta's behaviour can often be measured without Wine: a native
   x86_64 program (`clang -arch x86_64`) that forks a child, gets its task
   port (set a receive port as the bootstrap special port before `fork`;
