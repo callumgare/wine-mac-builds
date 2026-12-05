@@ -352,8 +352,11 @@ load_toolchain() {
     TC="$WMB_TOOLCHAINS_DIR/$id"
 }
 
-# check_oahd: stop before a step that runs under Rosetta when oahd, Rosetta's
-# daemon, holds more than WMB_OAHD_MAX_PORTS ports (default 100000; 0 skips).
+# check_oahd [limit]: stop before a step that runs under Rosetta when oahd,
+# Rosetta's daemon, holds more than limit ports (default WMB_OAHD_MAX_PORTS,
+# or 160000; 0 skips). A full build's compile adds about 100,000 itself, so
+# compile.sh asks for room first (WMB_OAHD_COMPILE_MAX_PORTS, 30000); the
+# later steps add little, and meeka has held 159,000 without a panic.
 # On macOS 27.2.1 it keeps a Mach voucher for every translated process
 # launched, and XNU panics when the system's voucher table would grow past
 # 524,288 entries (AGENTS.md, "Debugging techniques"). That table is the
@@ -362,12 +365,12 @@ load_toolchain() {
 # a host build does now. Restarting oahd or
 # rebooting clears them. top reads the count without sudo.
 check_oahd() {
-    local max="${WMB_OAHD_MAX_PORTS:-100000}" ports
+    local max="${1:-${WMB_OAHD_MAX_PORTS:-160000}}" ports
     [[ $max -gt 0 ]] || return 0
     ports="$(top -l1 -stats command,ports 2>/dev/null | awk '$1 == "oahd" { print $2 + 0; exit }')"
     [[ -n $ports ]] || return 0
     [[ $ports -le $max ]] ||
-        die "oahd holds $ports ports, over $max: restart it (sudo killall oahd, with nothing translated running) or reboot before more x86_64 work, or the kernel may panic (WMB_OAHD_MAX_PORTS overrides)"
+        die "oahd holds $ports ports, over $max: restart it (sudo killall oahd, with nothing translated running) or reboot before more x86_64 work, or the kernel may panic (WMB_OAHD_MAX_PORTS and WMB_OAHD_COMPILE_MAX_PORTS override)"
     log "oahd holds $ports ports (limit $max)"
 }
 

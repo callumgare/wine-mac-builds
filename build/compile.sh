@@ -15,7 +15,14 @@
 source "$(dirname "$0")/lib.sh"
 # x86_64 builds run under Rosetta (Wine's configure takes the host from
 # uname -m); arm64 builds natively.
-if [[ "${WMB_ARCH:-x86_64}" == x86_64 ]]; then require_x86_64 "$@"; fi
+if [[ "${WMB_ARCH:-x86_64}" == x86_64 ]]; then
+    # A full x86_64 compile adds about 100,000 vouchers to oahd (lib.sh,
+    # check_oahd): start only with room for them, rather than be stopped
+    # an hour later. A quick build compiles little.
+    [[ -n "${WMB_QUICK:-}" || "$(uname -m)" == x86_64 ]] ||
+        check_oahd "${WMB_OAHD_COMPILE_MAX_PORTS:-30000}"
+    require_x86_64 "$@"
+fi
 
 [[ $# -eq 2 ]] || die "usage: compile.sh <flavour> <version>"
 FLAVOUR="$1"; VERSION="$2"

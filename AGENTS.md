@@ -342,7 +342,8 @@ projects.
   while System Integrity Protection is engaged").
   `check_oahd` (lib.sh) stops each step that would run under Rosetta
   while oahd holds more than `WMB_OAHD_MAX_PORTS` ports (default
-  100,000). The count isn't always kept: 1.5 hours after a
+  160,000), and a full x86_64 compile from starting unless it holds fewer
+  than `WMB_OAHD_COMPILE_MAX_PORTS` (default 30,000). The count isn't always kept: 1.5 hours after a
   reboot, with no translated work running, it fell from 12,220 to 9,900
   in 7 minutes (meeka, 2026-12-05 20:50). A host build's compile adds
   them fast, though: from about 9,900 at 20:50 to 159,000 at 21:36, over
@@ -352,9 +353,14 @@ projects.
   the panic, held at most about 215,000 (unless that build launched
   processes faster), well short of 524,288: the
   table is the whole system's, so other processes' vouchers count too,
-  and oahd's count understates how full it is. Hence the default of
-  100,000, which leaves room for about one x86_64 host build after a
-  reboot.
+  and oahd's count understates how full it is: 215,000 is a ceiling for
+  where the panic came, not a floor. The one level known to be survivable
+  is 159,000 (meeka, 2026-12-05). A compile from a fresh oahd, with nothing
+  cached, took it from 28 to 102,779 (macfixes 11.8), so a single limit
+  of 100,000 stopped such builds after their compile. Hence the two
+  limits: room for the compile before it starts, and up to 160,000 for
+  the steps after it, which add little. Kill oahd before each x86_64
+  host build.
 - Rosetta's behaviour can often be measured without Wine: a native
   x86_64 program (`clang -arch x86_64`) that forks a child, gets its task
   port (set a receive port as the bootstrap special port before `fork`;
