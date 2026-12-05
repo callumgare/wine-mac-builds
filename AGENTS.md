@@ -334,9 +334,12 @@ projects.
   runs its toolchain's clang and ccache translated, so back-to-back host
   builds push it towards the limit. meeka panicked this way 12 minutes
   into CI's host build of macfixes 11.9 (2026-12-05 07:41, after a night
-  of host builds). A reboot clears it; restarting oahd (`sudo launchctl
-  kickstart -k system/com.apple.oahd`, with nothing translated running)
-  should too, as its rights go when it exits, but hasn't been tried.
+  of host builds). A reboot clears it, and so does `sudo killall oahd` with nothing
+  translated running: launchd starts a new oahd at the next translated
+  launch, holding a few dozen ports, and Rosetta carries on (meeka,
+  2026-12-05 21:50: 135,000 ports to 31). `launchctl kickstart -k
+  system/com.apple.oahd` is refused under SIP ("Operation not permitted
+  while System Integrity Protection is engaged").
   `check_oahd` (lib.sh) stops each step that would run under Rosetta
   while oahd holds more than `WMB_OAHD_MAX_PORTS` ports (default
   100,000). The count isn't always kept: 1.5 hours after a
@@ -344,8 +347,8 @@ projects.
   in 7 minutes (meeka, 2026-12-05 20:50). A host build's compile adds
   them fast, though: from about 9,900 at 20:50 to 159,000 at 21:36, over
   CI's host build of macfixes 11.9 (22 minutes) and the first 15 minutes
-  of 11.8's, about 2,500 a minute while compiling, and none went when the
-  build stopped. At that rate oahd, 86 minutes old at
+  of 11.8's, about 2,500 a minute while compiling, and after it stopped
+  they went slowly (159,000 to 135,600 in 11 minutes). At that rate oahd, 86 minutes old at
   the panic, held at most about 215,000 (unless that build launched
   processes faster), well short of 524,288: the
   table is the whole system's, so other processes' vouchers count too,
