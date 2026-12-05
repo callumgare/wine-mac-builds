@@ -404,6 +404,18 @@ projects.
   it from a script needs Accessibility permission (osascript gets "not
   allowed assistive access"). See `.local/AGENTS.md` for a way that needs
   none.
+- Which output device a Wine program's sound goes to, and whether it
+  follows a change of the Mac's default output (earbuds connected, an
+  output picked in Control Centre), can be checked in a Screen Slots slot:
+  `sound_outputs_switch` changes the Mac's default (the whole Mac's, so
+  the person is asked once per claim; Steam Streaming Speakers is a silent
+  output on meeka), `wait_for` with `{"sound": {"device": "<output>"}}`
+  says whether the program's sound reached it, and `sound` with `detail:
+  levels` whether it still plays there. `tools/audio-tone` plays a tone
+  through IAudioClient on the default endpoint, another endpoint, or with
+  pauses. `winecoreaudio-follow-default-device` was checked this way
+  (2026-12-05): switches while playing, while stopped, to the HDMI
+  display, and a program on another endpoint staying put.
 - Release builds have the hardened runtime and no `get-task-allow`, which
   by Apple's rules keeps debuggers (`lldb`) from attaching. `vmmap` and
   `sample` still read them (shown on meeka, 2026-11-30, signed 11.22

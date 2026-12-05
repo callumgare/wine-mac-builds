@@ -1,0 +1,344 @@
+SPDX-License-Identifier: LGPL-2.1-or-later
+Summary: Move sound to the Mac's new default output device when it changes
+Category: system
+Kind: fix
+Origin: wine-mac-builds
+Upstream: candidate (not drafted)
+Why: winecoreaudio ties each stream's audio unit to the device that was
+ the Mac's default output when mmdevapi listed the endpoints, and nothing
+ watches for the default changing. When the user connects earbuds or
+ picks another output in Control Centre, every Mac app moves and the
+ Windows program keeps playing through the old device until it's
+ restarted; a stream opened after the switch still goes to the old
+ device, as mmdevapi's default endpoint still names it. Windows moves
+ streams opened on the default endpoint. The patch makes the endpoint
+ listed as the default stand for the Mac's current default device
+ (stream creation, mix format, format support and device period), and
+ listens for kAudioHardwarePropertyDefaultOutputDevice: on a change, each
+ render stream opened on that endpoint gets a new audio unit on the new
+ device (its own sample rate and channel layout), swapped in between
+ stopping the old unit and starting the new one; the stream's buffer and
+ position stay as they were. Streams opened on another endpoint stay on
+ their device. Capture streams start on the current default input but
+ aren't moved later, and IMMNotificationClient isn't told.
+Programs: a DirectSound game using Direct3D 9 (Second Chance): its sound
+ stayed on Mac Studio Speakers through 4 changes of the default output
+Seen on: macOS 27.2.1 (M1 Max, Second Chance's test on meeka)
+Uncertain: whether a program that chose the endpoint listed as the
+ default by its ID expects to stay on that device (it now follows the
+ default, as programs that ask for the default endpoint do)
+No test: needs the Mac's default output changed while a program plays,
+ which changes it for the whole Mac; checked with Screen Slots'
+ sound-outputs switch instead
+Status: 11.23: 2026-12-05: x86_64 quick build, meeka (macOS 27.2.1),
+ tools/audio-tone in a Screen Slots slot: followed 4 of 4 switches while
+ playing (speakers, Steam Streaming Speakers, HDMI display and back; the
+ tone's level kept), 1 of 1 while stopped; a stream on another endpoint
+ stayed on it through 1 switch. Not yet tried with a game
+
+diff --git a/dlls/winecoreaudio.drv/coreaudio.c b/dlls/winecoreaudio.drv/coreaudio.c
+--- a/dlls/winecoreaudio.drv/coreaudio.c
++++ b/dlls/winecoreaudio.drv/coreaudio.c
+@@ -48,6 +48,8 @@
+ #include <AudioToolbox/AudioConverter.h>
+ #include <AudioUnit/AudioUnit.h>
+ #include <os/lock.h>
++#include <dispatch/dispatch.h>
++#include <pthread.h>
+ 
+ #undef LoadResource
+ #undef CompareString
+@@ -66,6 +68,7 @@
+ #include "audioclient.h"
+ #include "devpkey.h"
+ #include "wine/debug.h"
++#include "wine/list.h"
+ #include "wine/unixlib.h"
+ 
+ #include "unixlib.h"
+@@ -102,8 +105,21 @@
+     INT32 getbuf_last;
+     WAVEFORMATEX *fmt;
+     BYTE *local_buffer, *cap_buffer, *wrap_buffer, *resamp_buffer, *tmp_buffer;
++
++    BOOL follow_default;
++    struct list entry;
+ };
+ 
++/* Render streams opened on the endpoint listed as the default follow the
++ * Mac's default output device when it changes, as Windows moves streams
++ * opened on the default endpoint. default_uid holds the UID of the device
++ * get_endpoint_ids last listed as the default, per flow; default_lock
++ * guards it and follow_streams, and is held while streams are moved. */
++static pthread_mutex_t default_lock = PTHREAD_MUTEX_INITIALIZER;
++static char *default_uid[2];
++static struct list follow_streams = LIST_INIT(follow_streams);
++static dispatch_queue_t follow_queue;
++
+ static ULONG_PTR zero_bits = 0;
+ 
+ static NTSTATUS unix_not_implemented(void *args)
+@@ -199,6 +215,22 @@
+     return ret;
+ }
+ 
++static void set_default_uid(EDataFlow flow, CFStringRef uid)
++{
++    CFIndex len = CFStringGetMaximumSizeForEncoding(CFStringGetLength(uid), kCFStringEncodingUTF8) + 1;
++    char *str = malloc(len);
++
++    if(str && !CFStringGetCString(uid, str, len, kCFStringEncodingUTF8)){
++        free(str);
++        str = NULL;
++    }
++
++    pthread_mutex_lock(&default_lock);
++    free(default_uid[flow]);
++    default_uid[flow] = str;
++    pthread_mutex_unlock(&default_lock);
++}
++
+ static NTSTATUS unix_get_endpoint_ids(void *args)
+ {
+     struct get_endpoint_ids_params *params = args;
+@@ -317,10 +349,13 @@
+             offset += (device_len + 1) & ~1;
+ 
+             endpoint++;
++        }
++        if(info[i].id == default_id){
++            params->default_idx = i;
++            set_default_uid(params->flow, info[i].uid);
+         }
+         CFRelease(info[i].name);
+         CFRelease(info[i].uid);
+-        if(info[i].id == default_id) params->default_idx = i;
+     }
+     free(info);
+ 
+@@ -691,6 +726,49 @@
+     return id;
+ }
+ 
++static AudioDeviceID get_default_device(EDataFlow flow)
++{
++    AudioDeviceID id;
++    UInt32 size = sizeof(id);
++    OSStatus sc;
++    const AudioObjectPropertyAddress addr =
++    {
++        .mScope = kAudioObjectPropertyScopeGlobal,
++        .mElement = kAudioObjectPropertyElementMain,
++        .mSelector = (flow == eRender) ? kAudioHardwarePropertyDefaultOutputDevice
++                                       : kAudioHardwarePropertyDefaultInputDevice,
++    };
++
++    sc = AudioObjectGetPropertyData(kAudioObjectSystemObject, &addr, 0, NULL, &size, &id);
++    if(sc != noErr){
++        WARN("Getting the default device failed: %x\n", (int)sc);
++        return kAudioObjectUnknown;
++    }
++    return id;
++}
++
++/* The device an endpoint stands for: the Mac's current default device for
++ * the endpoint listed as the default, which may have changed since it was
++ * listed, and the endpoint's own device otherwise. */
++static AudioDeviceID dev_id_from_endpoint(const char *device, EDataFlow flow, BOOL *is_default)
++{
++    AudioDeviceID id;
++    BOOL def;
++
++    if(is_default) *is_default = FALSE;
++    if(flow != eRender && flow != eCapture) return dev_id_from_device(device);
++
++    pthread_mutex_lock(&default_lock);
++    def = default_uid[flow] && !strcmp(default_uid[flow], device);
++    pthread_mutex_unlock(&default_lock);
++
++    if(def && (id = get_default_device(flow)) != kAudioObjectUnknown){
++        if(is_default) *is_default = TRUE;
++        return id;
++    }
++    return dev_id_from_device(device);
++}
++
+ static UINT ca_channel_layout_to_channel_mask(const AudioChannelLayout *layout)
+ {
+     int i;
+@@ -1239,6 +1317,110 @@
+     return S_OK;
+ }
+ 
++/* Move a render stream to another device: set up a unit for it there, then
++ * swap it in between stopping the old unit and starting the new one, so
++ * the render callback never runs on both. The stream's buffer and position
++ * are left as they are. */
++static void move_stream(struct coreaudio_stream *stream, AudioDeviceID dev_id)
++{
++    AudioComponentInstance unit, mixer_unit = NULL, old_unit, old_mixer_unit;
++    AudioConverterRef converter = NULL;
++    AudioStreamBasicDescription dev_desc;
++    unsigned int min_period_frames, max_period_frames;
++    AURenderCallbackStruct input;
++    OSStatus sc;
++
++    TRACE("moving stream %p from device %u to %u\n", stream, (unsigned int)stream->dev_id, (unsigned int)dev_id);
++
++    if(SUCCEEDED(get_device_period_frame_range(dev_id, stream->flow, &min_period_frames, &max_period_frames)))
++        set_device_period_frame_size(dev_id, stream->flow,
++                                     max(min_period_frames, min(stream->period_frames, max_period_frames)));
++
++    if(!(unit = get_audiounit(stream->flow, dev_id))) return;
++
++    if(FAILED(ca_setup_audiounit(dev_id, stream->flow, stream->share, unit, stream->fmt,
++                                 &dev_desc, &mixer_unit, &converter)))
++        goto fail;
++
++    input.inputProcRefCon = stream;
++    input.inputProc = ca_render_cb;
++    sc = AudioUnitSetProperty(mixer_unit ? mixer_unit : unit, kAudioUnitProperty_SetRenderCallback,
++                              kAudioUnitScope_Input, 0, &input, sizeof(input));
++    if(sc != noErr){
++        WARN("Couldn't set callback: %x\n", (int)sc);
++        goto fail;
++    }
++
++    sc = AudioUnitInitialize(unit);
++    if(sc != noErr){
++        WARN("Couldn't initialize: %x\n", (int)sc);
++        goto fail;
++    }
++
++    old_unit = stream->unit;
++    old_mixer_unit = stream->mixer_unit;
++    AudioOutputUnitStop(old_unit);
++
++    os_unfair_lock_lock(&stream->lock);
++    stream->unit = unit;
++    stream->mixer_unit = mixer_unit;
++    stream->dev_desc = dev_desc;
++    stream->dev_id = dev_id;
++    os_unfair_lock_unlock(&stream->lock);
++
++    sc = AudioOutputUnitStart(unit);
++    if(sc != noErr)
++        WARN("Unit failed to start: %x\n", (int)sc);
++
++    AudioComponentInstanceDispose(old_unit);
++    if(old_mixer_unit) AudioComponentInstanceDispose(old_mixer_unit);
++    if(converter) AudioConverterDispose(converter);
++    return;
++
++fail:
++    WARN("Couldn't move stream %p to device %u\n", stream, (unsigned int)dev_id);
++    AudioComponentInstanceDispose(unit);
++    if(mixer_unit) AudioComponentInstanceDispose(mixer_unit);
++    if(converter) AudioConverterDispose(converter);
++}
++
++/* Runs on follow_queue, not a Wine thread. */
++static void follow_default_device(void *context)
++{
++    struct coreaudio_stream *stream;
++    AudioDeviceID dev_id = get_default_device(eRender);
++
++    if(dev_id == kAudioObjectUnknown) return;
++
++    pthread_mutex_lock(&default_lock);
++    LIST_FOR_EACH_ENTRY(stream, &follow_streams, struct coreaudio_stream, entry)
++        if(stream->dev_id != dev_id) move_stream(stream, dev_id);
++    pthread_mutex_unlock(&default_lock);
++}
++
++static OSStatus default_device_changed(AudioObjectID object, UInt32 count,
++                                       const AudioObjectPropertyAddress *addresses, void *user)
++{
++    dispatch_async_f(follow_queue, NULL, follow_default_device);
++    return noErr;
++}
++
++static void follow_default_init(void)
++{
++    const AudioObjectPropertyAddress addr =
++    {
++        .mScope = kAudioObjectPropertyScopeGlobal,
++        .mElement = kAudioObjectPropertyElementMain,
++        .mSelector = kAudioHardwarePropertyDefaultOutputDevice,
++    };
++    OSStatus sc;
++
++    follow_queue = dispatch_queue_create("winecoreaudio.follow-default", DISPATCH_QUEUE_SERIAL);
++    sc = AudioObjectAddPropertyListener(kAudioObjectSystemObject, &addr, default_device_changed, NULL);
++    if(sc != noErr)
++        WARN("Couldn't listen for default device changes: %x\n", (int)sc);
++}
++
+ static NTSTATUS unix_create_stream(void *args)
+ {
+     struct create_stream_params *params = args;
+@@ -1268,7 +1450,8 @@
+         goto end;
+     }
+ 
+-    stream->dev_id = dev_id_from_device(params->device);
++    stream->dev_id = dev_id_from_endpoint(params->device, params->flow, &stream->follow_default);
++    stream->follow_default = stream->follow_default && params->flow == eRender;
+     stream->flow = params->flow;
+     stream->flags = params->flags;
+     stream->share = params->share;
+@@ -1344,6 +1527,14 @@
+     }
+     params->result = S_OK;
+ 
++    if(stream->follow_default){
++        static pthread_once_t once = PTHREAD_ONCE_INIT;
++        pthread_once(&once, follow_default_init);
++        pthread_mutex_lock(&default_lock);
++        list_add_tail(&follow_streams, &stream->entry);
++        pthread_mutex_unlock(&default_lock);
++    }
++
+ end:
+     if(FAILED(params->result)){
+         if(stream->converter) AudioConverterDispose(stream->converter);
+@@ -1365,6 +1556,12 @@
+     struct coreaudio_stream *stream = handle_get_stream(params->stream);
+     SIZE_T size;
+ 
++    if(stream->follow_default){
++        pthread_mutex_lock(&default_lock);
++        list_remove(&stream->entry);
++        pthread_mutex_unlock(&default_lock);
++    }
++
+     if(stream->timer_thread){
+         stream->please_quit = TRUE;
+         NtWaitForSingleObject(stream->timer_thread, FALSE, NULL);
+@@ -1400,7 +1597,7 @@
+ static NTSTATUS unix_get_mix_format(void *args)
+ {
+     struct get_mix_format_params *params = args;
+-    const AudioDeviceID dev_id = dev_id_from_device(params->device);
++    const AudioDeviceID dev_id = dev_id_from_endpoint(params->device, params->flow, NULL);
+ 
+     params->fmt->Format.wFormatTag = WAVE_FORMAT_EXTENSIBLE;
+ 
+@@ -1432,7 +1629,7 @@
+     AudioStreamBasicDescription dev_desc;
+     AudioConverterRef converter;
+     AudioComponentInstance unit, mixer_unit = NULL;
+-    const AudioDeviceID dev_id = dev_id_from_device(params->device);
++    const AudioDeviceID dev_id = dev_id_from_endpoint(params->device, params->flow, NULL);
+ 
+     unit = get_audiounit(params->flow, dev_id);
+ 
+@@ -1452,7 +1649,7 @@
+     unsigned int n_samples_per_sec;
+     AudioDeviceID dev_id;
+ 
+-    dev_id = dev_id_from_device(params->device);
++    dev_id = dev_id_from_endpoint(params->device, params->flow, NULL);
+     if (FAILED(params->result = get_device_sample_rate(dev_id, params->flow, &n_samples_per_sec)))
+         return STATUS_SUCCESS;
+ 
