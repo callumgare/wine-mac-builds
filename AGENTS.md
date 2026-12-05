@@ -322,14 +322,21 @@ projects.
 - A kernel panic "Cannot grow ipc space beyond IVAC_ENTRIES_MAX. Some
   process is leaking vouchers" in `oahd` (Rosetta's daemon) comes from
   launching many x86_64 processes, not from Wine itself. On macOS 27.2.1
-  oahd keeps about one Mach port for every translated process launched,
-  and launches of native programs don't count. `top -l1 -stats
-  pid,command,ports` shows oahd's count. It rose from 29 to 1697 over 1000
-  `arch -x86_64` launches and stayed there (meeka and kiya, 2026-12-05).
-  An x86_64 build runs its toolchain's clang and ccache translated, so
-  back-to-back host builds push oahd towards the limit. meeka panicked
-  this way 12 minutes into CI's host build of macfixes 11.9 (2026-12-05
-  07:41, after a night of host builds).
+  oahd keeps a send right to a new Mach voucher for every translated
+  process launched (`sudo lsmp -p <oahd pid>`, type VOUCHER: 100 launches
+  added 100); native launches add none. They stay until oahd exits, and
+  it doesn't exit while idle. The limit isn't oahd's: XNU keeps one table
+  of voucher attribute values for the whole system, capped at 524,288
+  entries (`IVAC_ENTRIES_MAX`, osfmk/ipc/ipc_voucher.h), and panics when a
+  table would grow past it; the panic names whichever process asked for
+  the next entry. `top -l1 -stats pid,command,ports` shows the count
+  without sudo (almost all of oahd's ports are these). An x86_64 build
+  runs its toolchain's clang and ccache translated, so back-to-back host
+  builds push it towards the limit. meeka panicked this way 12 minutes
+  into CI's host build of macfixes 11.9 (2026-12-05 07:41, after a night
+  of host builds). A reboot clears it; restarting oahd (`sudo launchctl
+  kickstart -k system/com.apple.oahd`, with nothing translated running)
+  should too, as its rights go when it exits, but hasn't been tried.
 - Rosetta's behaviour can often be measured without Wine: a native
   x86_64 program (`clang -arch x86_64`) that forks a child, gets its task
   port (set a receive port as the bootstrap special port before `fork`;
