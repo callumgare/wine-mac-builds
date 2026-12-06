@@ -2,6 +2,7 @@
  *
  * Arch: i686
  * Timeout: 60
+ * Versions: 10.[1-9] 10.[1-9]? 1[1-9].* [2-9]?.*
  * Libs: -ldsound -ldxguid
  * Wrapper: mono-output
  * Guards: dsound-3d-mono-format
@@ -24,6 +25,9 @@
  * both times; without the fix its position doesn't move or the mixer
  * fails the assertion (3 of 3 runs on macfixes 11.22, one way or the
  * other). Skipped without an output device.
+ *
+ * Versions leaves out 10.0: macfixes added the fix from 10.1 and doesn't
+ * backport it to 10.0.
  */
 
 #include <windows.h>
