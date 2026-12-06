@@ -1,0 +1,2 @@
+# SPDX-License-Identifier: LGPL-2.1-or-later
+known_issues = ["wineserver can crash when a program writes into another process's code (`WriteProcessMemory`) on a page Rosetta has made read-only, as Armadillo, the DRM in Big Fish games, does; every Wine process of the prefix then hangs. Wine 10.18 gives `mach_vm_region` a buffer too small for the information it asks for. Fixed upstream in 10.19, and in macfixes 10.18 by `server-mach-region-info-64`."]
