@@ -82,6 +82,8 @@ rc=0
     printf 'export PATH=%q WMB_WORK_DIR=%q WMB_CACHE_DIR=%q\n' \
         "$MINGW/bin:/usr/bin:/bin:/usr/sbin:/sbin" "$H/work" "$H/cache"
     [[ -z $no_screen ]] || echo 'export WMB_REGRESS_NO_SCREEN=1'
+    # Runs the tests of patches this build lacks too (regress.sh).
+    [[ -z ${WMB_REGRESS_ALL:-} ]] || echo 'export WMB_REGRESS_ALL=1'
     # A test named in WMB_REGRESS_ONLY runs whether it uses OpenGL or not,
     # so this also runs any one test in the GUI session.
     if [[ -n ${WMB_REGRESS_ONLY:-} ]]; then
