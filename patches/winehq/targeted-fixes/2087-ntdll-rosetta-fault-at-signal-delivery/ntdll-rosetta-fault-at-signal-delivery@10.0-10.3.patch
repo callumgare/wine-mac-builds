@@ -5,7 +5,9 @@ Kind: workaround
 Origin: wine-mac-builds
   Version: 11.8
   Changes: before 11.8 the signal handlers take no thread_data, so
-    is_inside_signal_stack() and leave_handler() are called without it
+    is_inside_signal_stack() and leave_handler() are called without it;
+    in segv_handler() it goes after init_handler(), which 10.0-10.3 call
+    first
 Upstream: candidate (not drafted)
 Why: Under Rosetta 2, when an asynchronous signal (SIGUSR1: a suspend,
  a GetThreadContext from another thread, or a system APC) arrives as an
@@ -47,6 +49,10 @@ Status: 11.23: 2026-12-04: swapped into an 11.23 quick build:
  11.23: 2026-12-04: Key Fairy (Unity, Mono, DXMT) with a DS4 on USB, meeka's
  console, macOS 27.2: 4 of 4 runs of 240 s survived with no err: lines;
  build1 without it died after 23 s (nested exception on signal stack).
+ 10.3: 2026-12-06: the copy had gone into trap_handler(), where it did
+ nothing (10.3 build1 and 10.0 build1: veh-null-storm failed 5 of 5,
+ "nested exception on signal stack"); moved to segv_handler(), 10.3
+ build1's tree with ntdll.so rebuilt: 3 of 3 passed
 
 diff --git a/dlls/ntdll/unix/signal_x86_64.c b/dlls/ntdll/unix/signal_x86_64.c
 --- a/dlls/ntdll/unix/signal_x86_64.c
@@ -64,9 +70,9 @@ diff --git a/dlls/ntdll/unix/signal_x86_64.c b/dlls/ntdll/unix/signal_x86_64.c
  static USHORT cs32_sel;  /* selector for %cs in 32-bit mode */
  static USHORT cs64_sel;  /* selector for %cs in 64-bit mode */
  static USHORT ds64_sel;  /* selector for %ds/%es/%ss in 64-bit mode */
-@@ -2410,6 +2416,25 @@
- 
-     if (handle_syscall_trap( ucontext, siginfo )) return;
+@@ -2296,6 +2302,25 @@
+     struct xcontext context;
+     ucontext_t *ucontext = init_handler( sigcontext );
  
 +#ifdef __APPLE__
 +    /* Under Rosetta, an asynchronous signal (SIGUSR1 for a suspend or an APC)
