@@ -1,0 +1,50 @@
+SPDX-License-Identifier: LGPL-2.1-or-later
+Summary: Report a started Unix process as started (fork_and_exec's status)
+Category: system
+Kind: fix
+Origin: winehq
+  Commit: 0e3ee2150bfb094b2c7f19c19172978b4439b90b, b8664060801d62a57b06f18e99987aef5a1e3b85
+  URL: https://gitlab.winehq.org/wine/wine/-/merge_requests/8839
+  MR: 8839
+  Authors: Tim Clem
+  Changes: verbatim
+Upstream: yes (Wine 10.14)
+Needed until: 10.14 (WineHQ has it from then)
+Why: NtCreateUserProcess starts a Unix binary with fork_and_exec(), which
+ reads an error status from a pipe that only a failed exec writes to.
+ status wasn't initialised, so after a successful exec it returned
+ whatever was on the stack: CreateProcess of a Unix program (/bin/sh)
+ started it and then failed, ERROR_BAD_EXE_FORMAT (193) in 10.13. Before
+ 10.11, fork_and_exec() looked the Unix name up itself, which set
+ status first. The second commit zeroes the process and
+ thread handles on that path, which the caller would otherwise close as
+ garbage once it succeeds.
+Programs: none seen; found by the regression suite (renderer-dll-paths
+ starts a launcher from /bin/sh this way, as a launcher script would)
+Seen on: macOS 27.2 (M1 Max): renderer-dll-paths, CI's host build of
+ macfixes 10.13 (run 47597440890), i686 and x86_64, and 1 of 1 again on
+ its tree
+Status: 10.13: 2026-12-06: macfixes 10.13 build1's tree with only ntdll.so rebuilt
+ with it: renderer-dll-paths passed 3 of 3 (failed 2 of 2 without, the same
+ tree re-signed ad hoc)
+
+diff --git a/dlls/ntdll/unix/process.c b/dlls/ntdll/unix/process.c
+--- a/dlls/ntdll/unix/process.c
++++ b/dlls/ntdll/unix/process.c
+@@ -555,7 +555,7 @@
+     pid_t pid;
+     int fd[2], stdin_fd = -1, stdout_fd = -1;
+     char **argv, **envp;
+-    NTSTATUS status;
++    NTSTATUS status = STATUS_SUCCESS;
+ 
+ #ifdef HAVE_PIPE2
+     if (pipe2( fd, O_CLOEXEC ) == -1)
+@@ -752,6 +752,7 @@
+     {
+         if (status == STATUS_INVALID_IMAGE_NOT_MZ && !fork_and_exec( &attr, unix_name, unixdir, params ))
+         {
++            *process_handle_ptr = *thread_handle_ptr = 0;
+             memset( info, 0, sizeof(*info) );
+             free( unix_name );
+             free( nt_name.Buffer );

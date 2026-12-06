@@ -4,7 +4,7 @@
  * Timeout: 60
  * Env: MTL_HUD_ENABLED=1
  * Wrapper: prefix-env WINEDLLPATH_DXVK=regress-dxvk
- * Guards: ntdll-renderer-dll-paths ntdll-launcher-metal-hud
+ * Guards: ntdll-renderer-dll-paths ntdll-launcher-metal-hud ntdll-fork-and-exec-status
  * Fails without on: wine-macfixes-11.22-build0, macOS 26.7.2, M1 Max, 2026-11-26; wine-macfixes-10.0-build0, macOS 26.7.2, M1 Max, 2026-11-26
  *
  * Sikarugir's launcher puts each renderer's DLLs (DXVK's d3d11.dll and so
