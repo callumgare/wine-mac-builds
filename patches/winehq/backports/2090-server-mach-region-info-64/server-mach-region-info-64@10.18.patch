@@ -1,0 +1,42 @@
+SPDX-License-Identifier: LGPL-2.1-or-later
+Summary: Give mach_vm_region a 64-bit region info buffer in write_process_memory
+Category: system
+Kind: fix
+Origin: winehq
+  Commit: 231f427541e39c485eec5cf1154c9552ad1cb6d2
+  URL: https://gitlab.winehq.org/wine/wine/-/commit/231f427541e39c485eec5cf1154c9552ad1cb6d2
+  MR: https://gitlab.winehq.org/wine/wine/-/merge_requests/9385
+  Authors: Marc-Aurel Zent
+  Changes: verbatim
+Upstream: yes (Wine 10.19)
+Needed until: 10.19 (WineHQ has it from then)
+Why: wineserver's Mach write_process_memory() asks mach_vm_region for
+ VM_REGION_BASIC_INFO_64 into a vm_region_basic_info_data_t, the smaller
+ 32-bit struct, so the kernel writes past it on the stack. The call is
+ made only when the first mach_vm_write fails with KERN_INVALID_ADDRESS,
+ as it does when Rosetta has made a code page read-only. In 10.18 that
+ overflow crashes wineserver (SIGSEGV), and every Wine process of the
+ prefix is left hanging: the second WriteProcessMemory into the child's
+ entry point in cross-process-code-write took wineserver down in 10.18,
+ plain and macfixes alike, while 10.17 and 10.19 got through (10.17 has
+ the same declaration; its stack layout survives the overflow).
+Programs: Big Fish games (Armadillo DRM), which write code into a child
+ process this way
+Seen on: macOS 27.2 (M1 Max): cross-process-code-write, macfixes 10.18 3 of
+ 3 and plain 10.18 1 of 1 (wineserver -d1's last request was
+ write_process_memory)
+Status: 10.18: 2026-12-06: macfixes 10.18 build1's tree with only wineserver rebuilt
+ with it: cross-process-code-write passed 3 of 3 (failed 3 of 3 without)
+
+diff --git a/server/mach.c b/server/mach.c
+--- a/server/mach.c
++++ b/server/mach.c
+@@ -453,7 +453,7 @@ int write_process_memory( struct process *process, client_ptr_t ptr, data_size_t
+         mach_vm_address_t current_address = (mach_vm_address_t)ptr;
+         mach_vm_address_t region_address = current_address;
+         mach_vm_size_t region_size, write_size;
+-        vm_region_basic_info_data_t info;
++        vm_region_basic_info_data_64_t info;
+         mach_msg_type_number_t info_count = VM_REGION_BASIC_INFO_COUNT_64;
+         mach_port_t object_name;
+         data_size_t remaining_size = size;

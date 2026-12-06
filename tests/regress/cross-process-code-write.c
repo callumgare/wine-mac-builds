@@ -2,7 +2,7 @@
  *
  * Arch: i686
  * Timeout: 60
- * Guards: ntdll-rosetta-cross-process-code-writes
+ * Guards: ntdll-rosetta-cross-process-code-writes server-mach-region-info-64
  *
  * What Armadillo, the DRM in Big Fish games, does to its child: start it
  * suspended, write "jmp $" (EB FE) over its entry point, let it run until it
