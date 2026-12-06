@@ -1,0 +1,52 @@
+SPDX-License-Identifier: LGPL-2.1-or-later
+Summary: Load glGetString before winemac's OpenGL setup calls it
+Category: graphics
+Kind: fix
+Origin: winehq
+  Commit: 99ac81b30e2b272d7d9af28888bb462919b5fab3
+  URL: https://gitlab.winehq.org/wine/wine/-/commit/99ac81b30e2b272d7d9af28888bb462919b5fab3
+  MR: 8109
+  Authors: Huw Davies
+  Changes: as WineHQ's; the diff's context has winemac-bc7-texture-decode's
+    LOAD_FUNCPTRs
+Upstream: yes (Wine 10.9)
+Needed until: 10.9 (WineHQ has it from then)
+Why: In 10.8 macdrv_OpenGLInit() calls init_gl_info() before it loads the
+ GL function pointers that init_gl_info() uses (WineHQ 8e2ef60), so the
+ Mac driver's OpenGL setup fails and no program gets an OpenGL context:
+ SetPixelFormat fails with ERROR_INVALID_WINDOW_HANDLE (1400), and
+ Direct3D, which wined3d draws with OpenGL, has no device either. The
+ call moves after the pointers are loaded.
+Programs: none seen; every OpenGL and Direct3D (wined3d) program
+Seen on: macOS 27.2 (M1 Max): bc7-texture and gl-core-context, CI's host
+ build of macfixes 10.8 (run 47612929679), and again on its tree;
+ gl-core-context on plain wine-10.8-build1 too
+Expects before it: winemac-bc7-texture-decode (context)
+Status: 10.8: 2026-12-06: macfixes 10.8 build1 with only winemac.so rebuilt with
+ it: bc7-texture, d3dx9-wordbreak-narrow and gl-core-context passed;
+ gl-core-context 3 of 3 (failed 1 of 1 without)
+
+diff --git a/dlls/winemac.drv/opengl.c b/dlls/winemac.drv/opengl.c
+--- a/dlls/winemac.drv/opengl.c
++++ b/dlls/winemac.drv/opengl.c
+@@ -2819,9 +2819,6 @@
+         return STATUS_NOT_SUPPORTED;
+     }
+ 
+-    if (!init_gl_info())
+-        goto failed;
+-
+ #define LOAD_FUNCPTR(func) \
+         if (!(p##func = dlsym(opengl_handle, #func))) \
+         { \
+@@ -2840,6 +2837,10 @@
+     LOAD_FUNCPTR(glCompressedTexImage3D);
+     LOAD_FUNCPTR(glCompressedTexSubImage3D);
+     LOAD_FUNCPTR(glFlush);
++
++    if (!init_gl_info())
++        goto failed;
++
+     if (gluCheckExtension((GLubyte*)"GL_APPLE_flush_render", (GLubyte*)gl_info.glExtensions))
+         LOAD_FUNCPTR(glFlushRenderAPPLE);
+ #undef LOAD_FUNCPTR

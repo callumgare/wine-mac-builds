@@ -1,0 +1,2 @@
+# SPDX-License-Identifier: LGPL-2.1-or-later
+known_issues = ["OpenGL doesn't work: no program gets an OpenGL context, and Direct3D through wined3d has no device. Wine 10.8's Mac driver sets up OpenGL before it has loaded the functions that setup uses. Fixed upstream in 10.9, and in macfixes 10.8 by `winemac-gl-init-order`."]

@@ -5,7 +5,7 @@
  * Libs: -mwindows -lopengl32 -lgdi32 -luser32
  * Env: CX_FWD_COMPAT_GL_CTX=1
  * Wrapper: needs-opengl
- * Guards: winemac-fwd-compat-gl-context
+ * Guards: winemac-fwd-compat-gl-context winemac-gl-init-order
  * Versions: 10.* 11.? 11.1[013-9] 11.[2-9]? 1[2-9].* [2-9]?.*
  *
  * macOS only offers forward-compatible OpenGL 3.2+ core contexts. Programs
