@@ -2,6 +2,7 @@
  *
  * Arch: i686 x86_64
  * Timeout: 60
+ * Versions: 10.[0-4] 10.1[6-9] 10.2? 1[1-9].* [2-9]?.*
  * Env: WINEMSYNC=1
  * Log: ^msync: up and running
  * Guards: ntdll-msync
@@ -24,6 +25,10 @@
  * WaitForMultipleObjects returns the first signalled object when waiting
  * for any and waits for all of them when waiting for all, taking each; and
  * an alertable wait runs a queued APC and returns WAIT_IO_COMPLETION.
+ *
+ * Versions leaves out 10.5-10.15, which macfixes builds without msync: it
+ * needs the in-process sync framework WineHQ added in 10.16, which 10.0-10.4
+ * do without in a different form.
  */
 
 #include <windows.h>

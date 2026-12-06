@@ -2,6 +2,7 @@
  *
  * Arch: i686 x86_64
  * Timeout: 60
+ * Versions: 10.[0-4] 10.1[6-9] 10.2? 1[1-9].* [2-9]?.*
  * Env: WINEMSYNC=1
  * Log: ^msync: up and running
  * Guards: ntdll-msync
