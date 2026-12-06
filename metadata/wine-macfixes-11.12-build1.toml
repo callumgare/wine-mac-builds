@@ -1,0 +1,2 @@
+# SPDX-License-Identifier: LGPL-2.1-or-later
+known_issues = ["No OpenGL 3.2+ core context can be created. Wine 11.12 shares every context with an internal compatibility context, which macOS refuses for a core context (`CGLCreateContext`: invalid share context). Fixed upstream in 11.13. Legacy (2.1) contexts work."]
