@@ -105,7 +105,25 @@ fi
 export WINEPREFIX="$LOG/prefix" WINEDEBUG=-all WINEDLLOVERRIDES="winedbg.exe=d;mscoree=;mshtml="
 unset WINEARCH WINEDLLPATH WINELOADER DYLD_LIBRARY_PATH DYLD_FALLBACK_LIBRARY_PATH
 
-stop_wine() { "$T/bin/wineserver" -k >/dev/null 2>&1 || true; }
+# When wineserver has crashed, -k reaches nothing, and the prefix's processes
+# (services.exe and the rest) stay for ever, translated, so tools/oahd-reset
+# won't run (macfixes 10.18, 2026-12-06). Kill whatever still runs in the
+# prefix: Wine's own programs work in its system32, and the test programs
+# are named by their Windows path (Z:\...\regress-...\<test>.exe).
+stop_wine() {
+    "$T/bin/wineserver" -k >/dev/null 2>&1 || true
+    local pid="" line args pids=() winlog="Z:${LOG//\//\\}\\"
+    while IFS= read -r line; do
+        case $line in
+            p*) pid=${line#p} ;;
+            n"$WINEPREFIX"/*) pids+=("$pid") ;;
+        esac
+    done < <(lsof -a -d cwd -u "$(id -u)" -Fpn 2>/dev/null || true)
+    while read -r pid args; do
+        [[ $args == "$winlog"* ]] && pids+=("$pid")
+    done < <(ps -U "$(id -u)" -o pid=,args= 2>/dev/null || true)
+    [[ ${#pids[@]} -eq 0 ]] || kill -9 "${pids[@]}" 2>/dev/null || true
+}
 trap stop_wine EXIT
 
 # header <file> <key>: the value of " * <key>: <value>" (or "# <key>: <value>")
