@@ -11,7 +11,8 @@ Origin: wine-mac-builds
     mutex's name reachable after its last handle is closed, so this fix
     holds a reference only while abandon_mutexes() wakes the waiters.
 Upstream: differently (934514db, Wine 10.12)
-Needed until: 10.12 (WineHQ 934514db)
+Needed until: 10.11 (10.11 split the mutex's state out and has a different
+ bug here, fixed by server-mutex-owned-ref; WineHQ 934514db from 10.12)
 Why: On 10.0 (WineHQ's release, without msync or esync), when a thread
  exits owning a mutex whose last handle was closed while another thread
  waited on it, the waiter's wait is the mutex's last reference. Abandoning

@@ -2,7 +2,7 @@
  *
  * Arch: i686 x86_64
  * Timeout: 60
- * Guards: server-keep-abandoned-mutex-alive
+ * Guards: server-keep-abandoned-mutex-alive server-mutex-owned-ref
  * Fails without on: wine-macfixes-10.0-quick20261126T024442, macOS 26.7.2, M1 Max, 2026-11-26
  *
  * msync-abandoned-mutex without msync or esync: Wine's own wineserver

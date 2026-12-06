@@ -1,0 +1,64 @@
+SPDX-License-Identifier: LGPL-2.1-or-later
+Summary: Keep an owned mutex's sync object alive until it's released or abandoned
+Category: sync
+Kind: fix
+Origin: winehq
+  Commit: 934514db7c2d080672f9db56212afe5550928af2
+  URL: https://gitlab.winehq.org/wine/wine/-/commit/934514db7c2d080672f9db56212afe5550928af2
+  MR: 8541
+  Authors: Rémi Bernon
+  Changes: server/mutex.c only; the commit's kernel32 test is left out
+Upstream: yes (Wine 10.12)
+Needed until: 10.12 (WineHQ has it from then)
+Why: 10.11 split the mutex's state into its own object (WineHQ 672c3a5,
+ "server: Split mutex to a dedicated sync object"), which the mutex
+ freed when its last handle was closed, even while a thread owned it and
+ it was on that thread's list of owned mutexes. When the owner exits,
+ abandon_mutexes() reads the freed object: wineserver stops on
+ "Assertion failed: (mutex->owner == thread), function abandon_mutexes"
+ and every program in the prefix goes with it. An owned mutex now holds
+ a reference to its sync object until it's released or abandoned.
+ server-keep-abandoned-mutex-alive, the fix for 10.0-10.10's older
+ use-after-free here, doesn't help: the object is gone before
+ abandon_mutexes() can take its reference.
+Programs: none known; a program where one thread closes a mutex's last
+ handle while another waits on it and the owner then exits or is
+ terminated (WineHQ's kernel32 sync test does this since 10.12)
+Seen on: macOS 27.2 (M1 Max): abandoned-mutex, CI's host build of
+ macfixes 10.11 (run 47603795102), i686 and x86_64, and 2 of 2 again on
+ its tree
+Related: server-keep-abandoned-mutex-alive; its fix for 10.0-10.10
+Status: 10.11: 2026-12-06: macfixes 10.11 build1's tree with wineserver rebuilt with
+ it in place of server-keep-abandoned-mutex-alive: abandoned-mutex passed 3 of
+ 3 (failed 2 of 2 without)
+
+diff --git a/server/mutex.c b/server/mutex.c
+index 573fcda108371b70f10a471bdce75baf4c31e27e..e370d301472885c94e88ff360e78f209292e9aa4 100644
+--- a/server/mutex.c
++++ b/server/mutex.c
+@@ -97,6 +97,7 @@ static void do_grab( struct mutex_sync *mutex, struct thread *thread )
+     if (!mutex->count++)  /* FIXME: avoid wrap-around */
+     {
+         assert( !mutex->owner );
++        grab_object( mutex );
+         mutex->owner = thread;
+         list_add_head( &thread->mutex_list, &mutex->entry );
+     }
+@@ -116,6 +117,7 @@ static int do_release( struct mutex_sync *mutex, struct thread *thread, int coun
+         list_remove( &mutex->entry );
+         mutex->owner = NULL;
+         wake_up( &mutex->obj, 0 );
++        release_object( mutex );
+     }
+     return 1;
+ }
+@@ -131,8 +133,7 @@ static void mutex_sync_destroy( struct object *obj )
+ {
+     struct mutex_sync *mutex = (struct mutex_sync *)obj;
+     assert( obj->ops == &mutex_sync_ops );
+-
+-    if (mutex->count) do_release( mutex, current, mutex->count );
++    assert( !mutex->count );
+ }
+ 
+ static int mutex_sync_signaled( struct object *obj, struct wait_queue_entry *entry )

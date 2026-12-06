@@ -1,0 +1,49 @@
+SPDX-License-Identifier: LGPL-2.1-or-later
+Summary: Strip the \\?\ prefix from wine_get_dos_file_name's result in full
+Category: system
+Kind: fix
+Origin: winehq
+  Commit: aae0f624d48d1e4f79e6947798e61b4d1006bf76
+  URL: https://gitlab.winehq.org/wine/wine/-/commit/aae0f624d48d1e4f79e6947798e61b4d1006bf76
+  MR: 8455
+  Authors: Huw Davies
+  Changes: verbatim
+Upstream: yes (Wine 10.12)
+Needed until: 10.12 (WineHQ has it from then)
+Why: 10.11 reimplemented wine_get_dos_file_name() with
+ GetFinalPathNameByHandleW (WineHQ 96cd811), but still removed the
+ \\?\ prefix with a memmove sized by the Unix name's length. The DOS name
+ is longer, so its tail was left in place: a Unix path to a file or
+ folder that doesn't exist yet, /tmp/x/regress-dxvk, came back as
+ Z:\tmp\x\regressress-dxvk. Anything that converts a Unix path it is
+ about to create (a launcher's folder, a renderer's DLL folder) gets a
+ wrong one.
+Programs: none seen; found by the regression suite (renderer-dll-paths
+ creates WINEDLLPATH_DXVK's folder from its Unix path)
+Seen on: macOS 27.2 (M1 Max): renderer-dll-paths, CI's host build of
+ macfixes 10.11 (run 47603795102), i686 and x86_64, and 1 of 1 again on
+ its tree
+Status: 10.11: 2026-12-06: macfixes 10.11 build1's tree with only kernel32.dll
+ rebuilt with it: renderer-dll-paths passed 3 of 3
+
+diff --git a/dlls/kernel32/path.c b/dlls/kernel32/path.c
+index b6fa4497538f25434489db5d29856d58548aed9c..19871f3764f4c5e5f67c34e9c0e999cd864265e0 100644
+--- a/dlls/kernel32/path.c
++++ b/dlls/kernel32/path.c
+@@ -438,7 +438,6 @@ WCHAR * CDECL wine_get_dos_file_name( LPCSTR str )
+         status = RtlDosPathNameToNtPathName_U_WithStatus( buffer, &nt_name, NULL, NULL );
+         if (!set_ntstatus( status )) goto failed;
+         buffer = nt_name.Buffer;
+-        len = nt_name.Length / sizeof(WCHAR) + 1;
+     }
+     else
+     {
+@@ -472,7 +471,7 @@ WCHAR * CDECL wine_get_dos_file_name( LPCSTR str )
+     {
+         /* get rid of the \??\ prefix */
+         /* FIXME: should implement RtlNtPathNameToDosPathName and use that instead */
+-        memmove( buffer, buffer + 4, (len - 4) * sizeof(WCHAR) );
++        memmove( buffer, buffer + 4, (wcslen(buffer + 4) + 1) * sizeof(WCHAR) );
+     }
+     else buffer[1] = '\\';
+     return buffer;
