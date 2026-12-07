@@ -1,0 +1,42 @@
+SPDX-License-Identifier: LGPL-2.1-or-later
+Summary: Report the DOS area's actual size when it doesn't start at 0
+Category: system
+Kind: fix
+Origin: wine-mac-builds
+Upstream: candidate (draft in .local/bug-reports/)
+Why: NtAllocateVirtualMemory with base 1 from a 32-bit process reserves the
+ DOS area, 0-0x110000. When page 0 can't be mapped (always on macOS),
+ allocate_dos_memory() makes the view 0x1000-0x110000, and
+ allocate_virtual_memory() returns the view's base with the requested size,
+ 0x110000: a range that claims the page at 0x110000, which belongs to
+ nothing or to someone else. In an arm64 build the x86 emulator (FEX) acts
+ on the returned range, faults at 0x110000 and recurses in its exception
+ handler until the thread's stack overflows: the program exits without a
+ word, in about half the runs. The patch returns the view's size for the
+ DOS area. WineHQ's master has the same code (2026-12-08).
+Programs: every Win16 program run with otvdm/winevdm (its krnl386
+ DOSMEM_Init makes that call); found by the regression test
+ dos-area-alloc, which failed in CI's arm64 build of macfixes 11.23
+ (2026-12-08)
+Seen on: macOS 27.2.1, M1 Max (meeka), arm64 build (FEX)
+Status: 11.23: 2026-12-08: build4 arm64 and CI's unpublished arm64 build:
+ dos-area-alloc dies with "stack overflow" in libwow64fex.dll, 5 of 10 and
+ 4 of 8 runs (without the DOS call, 0 of 8); dos-area-size fails 5 of 5
+ 11.23: 2026-12-08: that arm64 build with this patch's ntdll.so swapped
+ in: dos-area-alloc passes 20 of 20, dos-area-size 10 of 10
+ 11.23: 2026-12-08: x86_64 quick build: dos-area-size passes
+
+diff --git a/dlls/ntdll/unix/virtual.c b/dlls/ntdll/unix/virtual.c
+index b2df50a..9c759b0 100644
+--- a/dlls/ntdll/unix/virtual.c
++++ b/dlls/ntdll/unix/virtual.c
+@@ -5083,6 +5083,9 @@ static NTSTATUS allocate_virtual_memory( void **ret, SIZE_T *size_ptr, ULONG typ
+             if (status == STATUS_SUCCESS)
+             {
+                 base = view->base;
++                /* the DOS area may start above the requested 0 (page 0 can't
++                 * always be mapped): report the range actually reserved */
++                if (is_dos_memory) size = view->size;
+                 if (vprot & VPROT_EXEC || needs_force_exec( base )) mprotect_range( base, size, 0, 0 );
+             }
+         }
