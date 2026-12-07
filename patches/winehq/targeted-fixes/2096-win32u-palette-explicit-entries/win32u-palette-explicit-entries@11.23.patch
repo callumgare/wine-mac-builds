@@ -1,0 +1,143 @@
+SPDX-License-Identifier: LGPL-2.1-or-later
+Summary: Draw PC_EXPLICIT palette entries as the system palette entry they name
+Category: graphics
+Kind: fix
+Origin: wine-mac-builds
+Upstream: candidate (not drafted)
+Why: A logical palette entry with PC_EXPLICIT in peFlags names a system
+ palette index in its low word instead of giving a colour; 256-colour
+ programs use it to put the 20 static colours in their own palettes.
+ win32u ignored the flag wherever palette entries become colours
+ (PALETTEINDEX, DIB_PAL_COLORS bitmaps, GetNearestColor), so such an entry
+ drew as (index, 0, 0): white as red, light grey as nearly black. The
+ patch adds get_palette_colors(), which resolves PC_EXPLICIT entries to the
+ default 256-colour system palette (the 20 static colours at either end),
+ and uses it in those places. GetPaletteEntries still returns the entries
+ as they were set. WineHQ's master has no PC_EXPLICIT handling either
+ (2026-12-07).
+Programs: DK's The Way Things Work (1995, Win16, under otvdm): its palette's
+ entries 0-9 and 246-255 are PC_EXPLICIT, and its skies and buttons drew
+ with red blotches
+Uncertain: what Windows draws for a PC_EXPLICIT index between 10 and 245 on
+ a true-colour screen; the patch takes the default 8-bit colour table's
+ entry there, as Wine's 8-bit DIBs do
+Status: 11.23: 2026-12-07: the test fails on build4 (both PALETTEINDEX
+ and DIB_PAL_COLORS)
+ 11.23: 2026-12-08: quick build: the test passes; DK's The Way Things Work
+ draws its skies without the red blotches, 1 of 1 (macOS 27.2.1)
+
+diff --git a/dlls/win32u/bitblt.c b/dlls/win32u/bitblt.c
+index c6021dd..a00de84 100644
+--- a/dlls/win32u/bitblt.c
++++ b/dlls/win32u/bitblt.c
+@@ -240,8 +240,8 @@ static RGBQUAD get_dc_rgb_color( DC *dc, int color_table_size, COLORREF color )
+     {
+         PALETTEENTRY pal;
+ 
+-        if (!get_palette_entries( dc->hPalette, LOWORD(color), 1, &pal ))
+-            get_palette_entries( dc->hPalette, 0, 1, &pal );
++        if (!get_palette_colors( dc->hPalette, LOWORD(color), 1, &pal ))
++            get_palette_colors( dc->hPalette, 0, 1, &pal );
+         ret.rgbRed   = pal.peRed;
+         ret.rgbGreen = pal.peGreen;
+         ret.rgbBlue  = pal.peBlue;
+diff --git a/dlls/win32u/dib.c b/dlls/win32u/dib.c
+index 4ace0d0..902240b 100644
+--- a/dlls/win32u/dib.c
++++ b/dlls/win32u/dib.c
+@@ -278,7 +278,7 @@ static int fill_color_table_from_palette( BITMAPINFO *info, HDC hdc )
+     if (!palette) return 0;
+ 
+     memset( palEntry, 0, sizeof(palEntry) );
+-    if (!get_palette_entries( palette, 0, colors, palEntry ))
++    if (!get_palette_colors( palette, 0, colors, palEntry ))
+         return 0;
+ 
+     for (i = 0; i < colors; i++)
+@@ -303,7 +303,7 @@ BOOL fill_color_table_from_pal_colors( BITMAPINFO *info, HDC hdc )
+     if (!colors) return TRUE;
+     if (!(palette = NtGdiGetDCObject( hdc, NTGDI_OBJ_PAL )))
+         return FALSE;
+-    if (!(count = get_palette_entries( palette, 0, colors, entries ))) return FALSE;
++    if (!(count = get_palette_colors( palette, 0, colors, entries ))) return FALSE;
+ 
+     for (i = 0; i < colors; i++, index++)
+     {
+diff --git a/dlls/win32u/dibdrv/objects.c b/dlls/win32u/dibdrv/objects.c
+index 9825d95..9a4f566 100644
+--- a/dlls/win32u/dibdrv/objects.c
++++ b/dlls/win32u/dibdrv/objects.c
+@@ -149,8 +149,8 @@ static COLORREF make_rgb_colorref( DC *dc, const dib_info *dib, COLORREF color,
+     {
+         PALETTEENTRY pal_ent;
+ 
+-        if (!get_palette_entries( dc->hPalette, LOWORD(color), 1, &pal_ent ))
+-            get_palette_entries( dc->hPalette, 0, 1, &pal_ent );
++        if (!get_palette_colors( dc->hPalette, LOWORD(color), 1, &pal_ent ))
++            get_palette_colors( dc->hPalette, 0, 1, &pal_ent );
+         return RGB( pal_ent.peRed, pal_ent.peGreen, pal_ent.peBlue );
+     }
+ 
+diff --git a/dlls/win32u/ntgdi_private.h b/dlls/win32u/ntgdi_private.h
+index 10ccb6e..87d78f3 100644
+--- a/dlls/win32u/ntgdi_private.h
++++ b/dlls/win32u/ntgdi_private.h
+@@ -415,6 +415,8 @@ extern POINT *GDI_Bezier( const POINT *Points, INT count, INT *nPtsOut );
+ 
+ /* palette.c */
+ extern HPALETTE PALETTE_Init(void);
++extern UINT get_palette_colors( HPALETTE hpalette, UINT start, UINT count,
++                                PALETTEENTRY *entries );
+ extern UINT get_palette_entries( HPALETTE hpalette, UINT start, UINT count,
+                                  PALETTEENTRY *entries );
+ 
+diff --git a/dlls/win32u/palette.c b/dlls/win32u/palette.c
+index 4cf03b1..8495daf 100644
+--- a/dlls/win32u/palette.c
++++ b/dlls/win32u/palette.c
+@@ -188,6 +188,32 @@ UINT get_palette_entries( HPALETTE hpalette, UINT start, UINT count, PALETTEENTR
+ }
+ 
+ 
++/* Like get_palette_entries, for callers that want the colours the entries
++ * stand for. A PC_EXPLICIT entry names a system palette index in its low
++ * word instead of giving a colour; Wine has no hardware palette, so take
++ * that entry of the default 256-colour system palette (the 20 static
++ * colours at either end), as a 256-colour screen would hold it. */
++UINT get_palette_colors( HPALETTE hpalette, UINT start, UINT count, PALETTEENTRY *entries )
++{
++    const RGBQUAD *system = get_default_color_table( 8 );
++    UINT i, ret = get_palette_entries( hpalette, start, count, entries );
++
++    if (!entries || !count) return ret;
++    for (i = 0; i < ret; i++)
++    {
++        UINT index;
++
++        if (!(entries[i].peFlags & PC_EXPLICIT)) continue;
++        index = MAKEWORD( entries[i].peRed, entries[i].peGreen ) & 0xff;
++        entries[i].peRed   = system[index].rgbRed;
++        entries[i].peGreen = system[index].rgbGreen;
++        entries[i].peBlue  = system[index].rgbBlue;
++        entries[i].peFlags = 0;
++    }
++    return ret;
++}
++
++
+ static UINT set_palette_entries( HPALETTE hpalette, UINT start, UINT count,
+                                  const PALETTEENTRY *entries )
+ {
+@@ -411,10 +437,10 @@ COLORREF nulldrv_GetNearestColor( PHYSDEV dev, COLORREF color )
+         else  /* PALETTEINDEX */
+             index = LOWORD(color);
+ 
+-        if (!get_palette_entries( hpal, index, 1, &entry ))
++        if (!get_palette_colors( hpal, index, 1, &entry ))
+         {
+             WARN("%s: idx %d is out of bounds, assuming NULL\n", debugstr_color(color), index );
+-            if (!get_palette_entries( hpal, 0, 1, &entry )) return CLR_INVALID;
++            if (!get_palette_colors( hpal, 0, 1, &entry )) return CLR_INVALID;
+         }
+         color = RGB( entry.peRed, entry.peGreen, entry.peBlue );
+     }

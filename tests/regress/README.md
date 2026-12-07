@@ -52,6 +52,7 @@ bundles, as `<component>:<patch>`.
 | `cef-append-flags` | `kernelbase-cef-append-flags` | Steam's CEF helper starts without the flags it needs to render in Wine |
 | `commandline-append` | `kernelbase-commandline-append` | the registry's `CommandLineAppend` for an exe isn't added to its command line |
 | `composited-paint` | `win32u-composited-paint` | `PeekMessage` with CrossOver's flag combination keeps returning `WM_PAINT` for a composited window |
+| `dos-area-alloc` | `ntdll-mem-area-end-at-null` | after a 32-bit program reserves the DOS area (`NtAllocateVirtualMemory` with base 1; otvdm, for every Win16 program), every allocation without a fixed address fails: the free areas table marked all memory allocated (DK's The Way Things Work) |
 | `dsound-3d-mono` | `dsound-3d-mono-format` | on a mono output (a Bluetooth headset in call mode), a DirectSound 3D buffer gets no format: mixing it asserts, or once its format is recalculated the mixer overruns its input tail and the heap breaks (Nancy Drew games crash about 2 s in) |
 | `dxmt-d3d11` | `winemetal-stub`, `winemac-export-macdrv-functions` | on arm64, the DXMT the build bundles, turned on as a launcher does (`WINEDLLPATH_DXMT=<build>/lib/dxmt`), can't create a Direct3D 11 device, present, clear, or draw with shaders (HLSL compiled at run time, translated by DXMT's airconv), as native arm64, ARM64EC (x86_64 under FEX) or 32-bit. Needs Metal (a GUI session) |
 | `dxmt-dlls` | `winemetal-stub`, `wine-inf-d3dmetal-placeholder-dlls` | DXMT's DLLs can't load: no winemetal.dll, no nvapi64.dll and nvngx.dll placeholders |
@@ -88,7 +89,9 @@ bundles, as `<component>:<patch>`.
 | `d3d11-vulkan-renderer` | `wined3d-vulkan-on-moltenvk` | Direct3D 10 and 11 get wined3d's OpenGL renderer instead of Vulkan on MoltenVK |
 | `fullscreen-gdi-centred` | `winemac-centre-fullscreen-gdi` | with EmulateModeset, a fullscreen picture in a mode of another shape is drawn at the left instead of centred (Bioscopia) |
 | `fullscreen-gl-centred` | `winemac-raw-client-surface-backing` | with EmulateModeset, a fullscreen OpenGL picture in a mode of another shape comes out zoomed and cropped on Wine 11 (White Wolf Queen) |
+| `gdiplus-ddraw-surface` | `gdiplus-bitmap-from-ddraw-surface` | `GdipCreateBitmapFromDirectDrawSurface` is a stub, and a program calling it aborts (Nancy Drew: The Creature of Kapu Cave) |
 | `gl-core-context` | `winemac-fwd-compat-gl-context` | Wine 10.0 refuses OpenGL 3.2+ core contexts without the forward-compatible flag, the only kind macOS offers |
+| `palette-explicit-entries` | `win32u-palette-explicit-entries` | palette entries flagged `PC_EXPLICIT`, which name a system palette colour, draw as (index, 0, 0): white as red (DK's The Way Things Work) |
 
 Tests for a patch that's only in 10.0 run on 11.x too: there they check
 that Wine 11's own fix still holds.

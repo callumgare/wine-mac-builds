@@ -1,0 +1,149 @@
+SPDX-License-Identifier: LGPL-2.1-or-later
+Summary: Implement GdipCreateBitmapFromDirectDrawSurface
+Category: graphics
+Kind: fix
+Origin: wine-mac-builds
+Upstream: candidate (not drafted)
+Why: gdiplus exported GdipCreateBitmapFromDirectDrawSurface as a stub, so
+ a program calling it aborted ("unimplemented function"). WineHQ's master
+ still has the stub (2026-12-07). The patch locks the surface (asked for
+ as IDirectDrawSurface7), copies its pixels into a new bitmap of the
+ matching format (8-bit palettized, with the surface's palette; 16-bit
+ 555 or 565; 24-bit; 32-bit, with alpha when the surface has an alpha
+ mask) and unlocks it. Other formats return NotImplemented.
+Programs: Nancy Drew: The Creature of Kapu Cave (Her Interactive): aborted
+ 48 minutes into a game, in one field report (Second Chance, Wine 10.0);
+ what it was doing then (saving, most likely) isn't known
+Uncertain: which call in Kapu Cave reaches it, and that game's surface
+ format; whether Windows' gdiplus takes the surface's alpha for 32-bit
+ surfaces the same way
+Status: 11.23: 2026-12-07: the test aborts on build4
+ 11.23: 2026-12-08: quick build: the test passes; Kapu Cave's award scenes
+ (cnc-ddraw surfaces) draw and save their letters, 4 of 4 (macOS 27.2.1)
+
+diff --git a/dlls/gdiplus/gdiplus.spec b/dlls/gdiplus/gdiplus.spec
+index ff65455..c767135 100644
+--- a/dlls/gdiplus/gdiplus.spec
++++ b/dlls/gdiplus/gdiplus.spec
+@@ -62,7 +62,7 @@
+ 62 stdcall GdipCombineRegionRegion(ptr ptr long)
+ 63 stdcall GdipComment(ptr long ptr)
+ 64 stdcall GdipCreateAdjustableArrowCap(float float long ptr)
+-65 stub GdipCreateBitmapFromDirectDrawSurface
++65 stdcall GdipCreateBitmapFromDirectDrawSurface(ptr ptr)
+ 66 stdcall GdipCreateBitmapFromFile(wstr ptr)
+ 67 stdcall GdipCreateBitmapFromFileICM(wstr ptr)
+ 68 stdcall GdipCreateBitmapFromGdiDib(ptr ptr ptr)
+diff --git a/dlls/gdiplus/image.c b/dlls/gdiplus/image.c
+index 7f4a0da..f4ff2d2 100644
+--- a/dlls/gdiplus/image.c
++++ b/dlls/gdiplus/image.c
+@@ -32,6 +32,7 @@
+ 
+ #include "initguid.h"
+ #include "wincodec.h"
++#include "ddraw.h"
+ #include "gdiplus.h"
+ #include "gdiplus_private.h"
+ #include "wine/debug.h"
+@@ -5541,6 +5542,100 @@ static PixelFormat get_16bpp_format(HBITMAP hbm)
+ /*****************************************************************************
+  * GdipCreateBitmapFromHBITMAP [GDIPLUS.@]
+  */
++/*****************************************************************************
++ * GdipCreateBitmapFromDirectDrawSurface [GDIPLUS.@]
++ *
++ * Copies the surface's pixels into a new bitmap of the matching format.
++ */
++GpStatus WINGDIPAPI GdipCreateBitmapFromDirectDrawSurface(IDirectDrawSurface7 *surface, GpBitmap **bitmap)
++{
++    IDirectDrawSurface7 *surface7;
++    DDSURFACEDESC2 desc;
++    DDPIXELFORMAT *pf = &desc.ddpfPixelFormat;
++    PixelFormat format;
++    GpStatus stat;
++    HRESULT hr;
++    INT y, row;
++
++    TRACE("%p %p\n", surface, bitmap);
++
++    if (!surface || !bitmap) return InvalidParameter;
++    *bitmap = NULL;
++
++    /* the prototype takes an IDirectDrawSurface7; a surface that doesn't
++     * answer the query (a ddraw replacement) is used as given, as native does */
++    if (FAILED(IDirectDrawSurface7_QueryInterface(surface, &IID_IDirectDrawSurface7, (void **)&surface7)))
++    {
++        surface7 = surface;
++        IDirectDrawSurface7_AddRef(surface7);
++    }
++
++    memset(&desc, 0, sizeof(desc));
++    desc.dwSize = sizeof(desc);
++    if (FAILED(hr = IDirectDrawSurface7_Lock(surface7, NULL, &desc, DDLOCK_READONLY | DDLOCK_WAIT, NULL)))
++    {
++        WARN("Lock failed, hr %#lx\n", hr);
++        IDirectDrawSurface7_Release(surface7);
++        return GenericError;
++    }
++
++    if (pf->dwFlags & DDPF_PALETTEINDEXED8) format = PixelFormat8bppIndexed;
++    else if (!(pf->dwFlags & DDPF_RGB)) format = 0;
++    else switch (pf->dwRGBBitCount)
++    {
++    case 16:
++        format = pf->dwGBitMask == 0x07e0 ? PixelFormat16bppRGB565 : PixelFormat16bppRGB555;
++        break;
++    case 24:
++        format = PixelFormat24bppRGB;
++        break;
++    case 32:
++        format = (pf->dwFlags & DDPF_ALPHAPIXELS) && pf->dwRGBAlphaBitMask ? PixelFormat32bppARGB : PixelFormat32bppRGB;
++        break;
++    default:
++        format = 0;
++    }
++
++    if (!format)
++    {
++        FIXME("unsupported pixel format: flags %#lx, %lu bits\n", pf->dwFlags, pf->dwRGBBitCount);
++        stat = NotImplemented;
++    }
++    else if (!(stat = GdipCreateBitmapFromScan0(desc.dwWidth, desc.dwHeight, 0, format, NULL, bitmap)))
++    {
++        row = (desc.dwWidth * PIXELFORMATBPP(format) + 7) / 8;
++        for (y = 0; y < (INT)desc.dwHeight; y++)
++            memcpy((*bitmap)->bits + y * (*bitmap)->stride, (BYTE *)desc.lpSurface + y * desc.lPitch, row);
++    }
++
++    IDirectDrawSurface7_Unlock(surface7, NULL);
++
++    if (!stat && format == PixelFormat8bppIndexed)
++    {
++        IDirectDrawPalette *ddpal;
++        PALETTEENTRY entries[256];
++        char buffer[FIELD_OFFSET(ColorPalette, Entries[256])];
++        ColorPalette *palette = (ColorPalette *)buffer;
++        int i;
++
++        if (SUCCEEDED(IDirectDrawSurface7_GetPalette(surface7, &ddpal)))
++        {
++            if (SUCCEEDED(IDirectDrawPalette_GetEntries(ddpal, 0, 0, 256, entries)))
++            {
++                palette->Flags = 0;
++                palette->Count = 256;
++                for (i = 0; i < 256; i++)
++                    palette->Entries[i] = 0xff000000 | (entries[i].peRed << 16) | (entries[i].peGreen << 8) | entries[i].peBlue;
++                GdipSetImagePalette(&(*bitmap)->image, palette);
++            }
++            IDirectDrawPalette_Release(ddpal);
++        }
++    }
++
++    IDirectDrawSurface7_Release(surface7);
++    return stat;
++}
++
+ GpStatus WINGDIPAPI GdipCreateBitmapFromHBITMAP(HBITMAP hbm, HPALETTE hpal, GpBitmap** bitmap)
+ {
+     BITMAP bm;

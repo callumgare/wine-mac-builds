@@ -1,0 +1,62 @@
+SPDX-License-Identifier: LGPL-2.1-or-later
+Summary: Compute mem area ends as integers, so a range at address 0 doesn't mark all memory allocated
+Category: system
+Kind: fix
+Origin: wine-mac-builds
+Upstream: candidate (draft in .local/bug-reports/)
+Why: set_mem_area_state() computes a range's end as (char *)addr + size
+ and, when that is NULL, takes it as a range ending at the top of the
+ address space. Arithmetic on a null pointer is undefined in C, so clang
+ at -O2 folds "!((char *)addr + size)" into "!addr": for any range that
+ starts at 0, the end becomes the top of the address space. The DOS area
+ (NtAllocateVirtualMemory with base 1 and a size under 0x110000, from a
+ 32-bit process) is such a range: on macOS page 0 can't be mapped, so the
+ view starts at 0x1000, and rounding it to 64K makes it start at 0. The
+ free areas table then reads "0x0-0xffffffffffff0000: allocated", and
+ every later allocation without a fixed address fails with
+ STATUS_NO_MEMORY. WineHQ's master has the same code (2026-12-07). The
+ patch computes the ends in set_mem_area_state, mem_area_add_view and
+ mem_area_remove_view as integers.
+Programs: every Win16 program run with otvdm/winevdm (its krnl386
+ DOSMEM_Init makes that call, then GlobalAlloc16 fails and the program
+ doesn't start); found porting DK's The Way Things Work (1995)
+Seen on: macOS 27.2.1, M1 Max (meeka), x86_64 build under Rosetta 2
+Status: 11.23: 2026-12-07: reproduced on build4 with a console probe (the
+ DOS call, then VirtualAlloc and HeapAlloc fail); the table update replays
+ wrong at -O2 and right at -O0 or with the patch
+ 11.23: 2026-12-08: quick build: the probe's allocations succeed; DK's The
+ Way Things Work starts under unpatched otvdm 0.9.0, 2 of 2 (macOS 27.2.1)
+
+diff --git a/dlls/ntdll/unix/virtual.c b/dlls/ntdll/unix/virtual.c
+index b2df50a..57247ae 100644
+--- a/dlls/ntdll/unix/virtual.c
++++ b/dlls/ntdll/unix/virtual.c
+@@ -358,7 +358,9 @@ static void move_mem_areas( unsigned int dst, unsigned int src )
+ /* set the mem area state for the specified address range */
+ static void set_mem_area_state( void *addr, SIZE_T size, enum area_state state )
+ {
+-    void *end = (char *)addr + size;
++    /* integer arithmetic: addr may be NULL, and clang folds a check of
++     * (char *)NULL + size against NULL into a check of addr */
++    void *end = (void *)((UINT_PTR)addr + size);
+     unsigned int start_pos, end_pos;
+ 
+     assert( !((UINT_PTR)addr & granularity_mask) );
+@@ -554,7 +556,7 @@ static void mem_area_add_view( struct file_view *view )
+ {
+     size_t size = ROUND_SIZE( view->base, view->size, granularity_mask );
+     void *base = ROUND_ADDR( view->base, granularity_mask );
+-    void *end = (char *)base + size;
++    void *end = (void *)((UINT_PTR)base + size);
+     unsigned int area = find_mem_area( base );
+ 
+     if (mem_area_end( area ) >= end && mem_area_state( area ) == AREA_FREE) return;
+@@ -565,7 +567,7 @@ static void mem_area_remove_view( struct file_view *view )
+ {
+     struct file_view *prev, *next;
+     void *base = ROUND_ADDR( view->base, granularity_mask );
+-    void *end = (char *)base + ROUND_SIZE( view->base, view->size, granularity_mask );
++    void *end = (void *)((UINT_PTR)base + ROUND_SIZE( view->base, view->size, granularity_mask ));
+     unsigned int area = find_mem_area( base );
+ 
+     if (mem_area_state( area ) == AREA_FREE) return;
