@@ -92,6 +92,7 @@ bundles, as `<component>:<patch>`.
 | `fullscreen-gl-centred` | `winemac-raw-client-surface-backing` | with EmulateModeset, a fullscreen OpenGL picture in a mode of another shape comes out zoomed and cropped on Wine 11 (White Wolf Queen) |
 | `gdiplus-ddraw-surface` | `gdiplus-bitmap-from-ddraw-surface` | `GdipCreateBitmapFromDirectDrawSurface` is a stub, and a program calling it aborts (Nancy Drew: The Creature of Kapu Cave) |
 | `gl-core-context` | `winemac-fwd-compat-gl-context` | Wine 10.0 refuses OpenGL 3.2+ core contexts without the forward-compatible flag, the only kind macOS offers |
+| `noredraw-resize-bits` | `win32u-noredraw-keep-surface-bits` | a window resized with `SWP_NOREDRAW` across a multiple of 128 pixels gets a new surface without its pixels, and comes up white (DK's The Way Things Work's pop-ups) |
 | `palette-explicit-entries` | `win32u-palette-explicit-entries` | palette entries flagged `PC_EXPLICIT`, which name a system palette colour, draw as (index, 0, 0): white as red (DK's The Way Things Work) |
 
 Tests for a patch that's only in 10.0 run on 11.x too: there they check

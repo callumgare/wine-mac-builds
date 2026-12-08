@@ -1,0 +1,76 @@
+SPDX-License-Identifier: LGPL-2.1-or-later
+Summary: Keep a window's pixels when an SWP_NOREDRAW move or resize replaces its surface
+Category: graphics
+Kind: fix
+Origin: wine-mac-builds
+Upstream: candidate (draft in .local/bug-reports/)
+Why: A top-level window's surface is its size rounded up to 128 pixels
+ (get_surface_rect), so a resize that crosses a multiple of 128 replaces
+ it. apply_window_pos() copies the old surface's pixels into the new one
+ only through the valid rects, and calc_ncsize() empties those for
+ SWP_NOREDRAW; SWP_NOREDRAW also means nothing is invalidated. So a window
+ drawn outside WM_PAINT and resized with SWP_NOREDRAW (MoveWindow with
+ FALSE) came up blank, where Windows leaves its pixels as they were. The
+ patch copies the old surface's pixels across, at the same place in the
+ window, when an SWP_NOREDRAW move replaces the surface (not for layered
+ windows, the dummy surface, SWP_NOCOPYBITS, SWP_SHOWWINDOW or
+ SWP_HIDEWINDOW). Not macOS-specific: the same happens with X11 on Linux.
+ WineHQ's master has the same code (2026-12-08).
+Programs: DK's The Way Things Work (1995, Win16 under otvdm): it makes a
+ pop-up's drop shadow by shrinking the pop-up 4 pixels and growing it back
+ without redraw, and pop-ups whose width or height is 1-4 past a multiple
+ of 128 (about 1 in 8) showed only their shadow on white
+Seen on: macOS 27.2.1, kiya and meeka (M1 Max), x86_64 build under Rosetta 2
+Status: 11.23: 2026-12-08: build5: the test (and Second Chance's repro)
+ comes up white at 388x363 and 300x260, blue at 300x363
+ 11.23: 2026-12-08: quick build: the test passes all three; user32's win
+ and msg tests fail the same lines as on build5 (8 and 17)
+ 11.23: 2026-12-08: quick build: DK's The Way Things Work's pop-ups draw
+ with their shadow, 5 of 5, none wrong (kiya, macOS 27.2.1)
+
+diff --git a/dlls/win32u/window.c b/dlls/win32u/window.c
+index 557b8b9..8932198 100644
+--- a/dlls/win32u/window.c
++++ b/dlls/win32u/window.c
+@@ -2344,7 +2344,7 @@ static BOOL apply_window_pos( HWND hwnd, HWND insert_after, UINT swp_flags, stru
+     HWND owner_hint, surface_win = 0, toplevel;
+     struct ratio scale;
+     UINT dpi = get_thread_dpi();
+-    BOOL ret, is_layered, is_child, need_icons = FALSE;
++    BOOL ret, is_layered, is_child, need_icons = FALSE, keep_bits;
+     struct window_rects old_rects;
+     RECT extra_rects[3];
+     struct window_surface *old_surface;
+@@ -2371,6 +2371,10 @@ static BOOL apply_window_pos( HWND hwnd, HWND insert_after, UINT swp_flags, stru
+         swp_flags |= SWP_NOCOPYBITS;
+         valid_rects = NULL;
+     }
++    /* SWP_NOREDRAW leaves the window's pixels as they were, and nothing is
++     * repainted: if the surface is replaced, its bits must be carried over */
++    keep_bits = (swp_flags & SWP_NOREDRAW) && new_surface != &dummy_surface && !is_layered &&
++                !(swp_flags & (SWP_NOCOPYBITS | SWP_SHOWWINDOW | SWP_HIDEWINDOW));
+ 
+     SERVER_START_REQ( set_window_pos )
+     {
+@@ -2471,6 +2475,21 @@ static BOOL apply_window_pos( HWND hwnd, HWND insert_after, UINT swp_flags, stru
+                     move_window_bits( hwnd, new_rects, valid_rects );
+                 }
+             }
++            else if (keep_bits && new_surface && old_surface != new_surface)
++            {
++                int x_offset = new_rects->visible.left - old_rects.visible.left;
++                int y_offset = new_rects->visible.top - old_rects.visible.top;
++                RECT rects[2] = {old_rects.visible};
++
++                /* the old pixels at the same place in the window, as far as it still reaches */
++                OffsetRect( &rects[0], x_offset, y_offset );
++                if (intersect_rect( &rects[0], &rects[0], &new_rects->visible ))
++                {
++                    rects[1] = rects[0];
++                    OffsetRect( &rects[1], -x_offset, -y_offset );
++                    move_window_bits_surface( hwnd, &new_rects->window, old_surface, &old_rects.visible, rects );
++                }
++            }
+             window_surface_release( old_surface );
+         }
+         else if (valid_rects)
