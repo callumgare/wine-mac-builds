@@ -85,6 +85,7 @@ bundles, as `<component>:<patch>`.
 | **Graphics** | | |
 | `bc7-texture` | `winemac-bc7-texture-decode` | BC7 textures upload as nothing, as macOS's OpenGL has no BC7 (Tomb Raider I-III Remastered) |
 | `color-depth` | `gdi32-per-program-color-depth` | a program that won't run unless the screen is 8 or 16 bits can't be given that depth on a Mac; `AppDefaults\<exe>\Mac Driver\ColorDepth` sets what it sees, Wine's own bitmaps stay 32-bit, and at 8 bits the system palette holds the program's palette |
+| `color-depth-palette-caps` | `gdi32-per-program-color-depth` | at `ColorDepth` 8 the screen isn't a palette device (no `RC_PALETTE`, `SIZEPALETTE` 0), which an 8-bit Windows screen always is; a Director 6 projector then never installs its palettes and draws in the wrong colours |
 | `d3d8-up-draw-speed` | `wined3d-exact-dirty-range-internal-buffers` | Wine 11.22 sends wined3d's whole streaming buffer again for each small `DrawPrimitiveUP` with software vertex processing; Iji runs about 3x slower. A timing test: it compares against the same draws with hardware vertex processing (about 1.5x with the fix, 40x without) |
 | `d3dx9-wordbreak-narrow` | `d3dx9-wordbreak-progress` | Wine's `ID3DXFont::DrawText` with `DT_WORDBREAK` never returns when a character is wider than the rectangle; Wine 11 loads its builtin d3dx9_30 in place of a game's own, and White Wolf hangs loading a save |
 | `d3d11-vulkan-renderer` | `wined3d-vulkan-on-moltenvk` | Direct3D 10 and 11 get wined3d's OpenGL renderer instead of Vulkan on MoltenVK |

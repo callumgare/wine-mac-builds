@@ -1,0 +1,218 @@
+SPDX-License-Identifier: LGPL-2.1-or-later
+Summary: gdi32: per-program ColorDepth: the screen depth one program sees, and its palette at 8 bits
+Category: graphics
+Kind: feature
+Origin: wine-mac-builds
+  Note: after Second Chance's screen_depth.m helper, which does the same by
+    replacing win32u's system-call table entries; none of its code is used
+Upstream: no
+Why: Some old programs (Director projectors among them) refuse to start, or
+ draw wrongly, unless the screen is 8 or 16 bits, and a Mac display is
+ always 32. AppDefaults\<exe>\Mac Driver\ColorDepth (8, 16 or 24, as a
+ string or a DWORD; there is no global value) makes GetDeviceCaps(BITSPIXEL)
+ on a screen DC answer that in that program. Only calls through gdi32 get
+ it, Wine's own DLLs in the program included (user32 then picks 256-colour
+ icon images, comctl32 makes 8-bit image lists), as on an 8-bit Windows
+ screen. win32u asks NtGdiGetDeviceCaps itself and keeps the real depth, so the
+ bitmaps Wine makes for the screen stay 32-bit. Telling win32u too makes
+ compatible bitmaps 8-bit with Wine's fixed colour table, and pictures
+ drawn through them lose their colours. At 8 bits a program also reads the
+ system palette after realizing its own (Director asks for all 256
+ entries) to learn what its pixels will show as. Wine has no system
+ palette, so gdi32 notes the palette of more than 20 entries the program
+ last selected for the foreground into a screen DC (not a memory DC, which
+ Windows' system palette doesn't follow either) and GetSystemPaletteEntries
+ on a screen DC answers as Windows would once it was realized: the 20
+ static colours at either end, the palette's own entries between them.
+ At 8 bits the screen DC also reports what an 8-bit Windows screen does:
+ RC_PALETTE in RASTERCAPS, SIZEPALETTE 256, NUMRESERVED and NUMCOLORS 20.
+ A Director 6 projector installs its movies' palettes only when RC_PALETTE
+ is set; without it every screen shows through its startup palette.
+ Without the value nothing changes. The display modes Wine reports are
+ unchanged. A palette noted and then deleted is forgotten (the middle
+ entries come back black, as they do before any palette is noted).
+Programs: Webmaster (a Director 7 projector): needs an 8-bit screen to pass
+ its 256-colour check; I SPY Spooky Mansion (a Director 6 projector):
+ wrong colours on every screen without RC_PALETTE
+Enable: reg HKCU\Software\Wine\AppDefaults\<exe>\Mac Driver\ColorDepth = 8, 16 or 24 (REG_SZ or REG_DWORD) (per program; no global value)
+Uncertain: palette changes show at the program's next draw; one that
+ animates its palette without redrawing (AnimatePalette alone) won't show
+ the change, as Wine's screen keeps no indices.
+Status: 11.23: 2026-12-10: palette caps at 8 bits: color-depth-palette-caps
+ fails on wine-macfixes-11.23-quick20261207T235150 and passes in a host
+ quick build; I SPY Spooky Mansion's Pick the Player in the right colours
+ (slot, meeka, macOS 27.2.1), wrong without.
+ 11.23: 2026-12-10: Second Chance's bundle with ColorDepth 8: right colours
+ from Pick the Player through the gates, the front and the hall, with clean
+ screen changes; noise on 11.23-macfixes.6.
+ 11.22: 2026-11-26: notes the palette only for screen DCs, forgets a
+ deleted one.
+ 11.22: 2026-11-18: the rewrite (gdi32 only) passed color-depth in a host
+ quick build (it fails on 11.22-build9). On 11.22-build11, Webmaster with
+ ColorDepth "8": no depth prompt, and the right colours (Second Chance).
+
+diff --git a/dlls/gdi32/dc.c b/dlls/gdi32/dc.c
+--- a/dlls/gdi32/dc.c
++++ b/dlls/gdi32/dc.c
+@@ -25,6 +25,7 @@
+ #include "ntuser.h"
+ #include "ddrawgdi.h"
+ #include "winnls.h"
++#include "winreg.h"
+ #include "winppi.h"
+ 
+ #include "wine/list.h"
+@@ -615,14 +616,79 @@ BOOL WINAPI RestoreDC( HDC hdc, INT level )
+     return NtGdiRestoreDC( hdc, level );
+ }
+ 
++/* AppDefaults\<exe>\Mac Driver\ColorDepth: the screen depth this program
++ * is told, for old programs that want 8 or 16 bits.  Only the program's own
++ * questions get it, through gdi32; win32u asks NtGdiGetDeviceCaps directly
++ * and keeps the real depth, so the bitmaps Wine makes for the screen stay
++ * 32-bit.  0 when unset. */
++static int app_color_depth = -1;
++HPALETTE app_foreground_palette;
++
++int get_app_color_depth(void)
++{
++    WCHAR *name, *p, key[MAX_PATH + 64], buffer[16];
++    DWORD type, size = sizeof(buffer);
++    HKEY hkey;
++    int depth = 0;
++
++    if (app_color_depth >= 0) return app_color_depth;
++
++    name = NtCurrentTeb()->Peb->ProcessParameters->ImagePathName.Buffer;
++    if ((p = wcsrchr( name, '/' ))) name = p + 1;
++    if ((p = wcsrchr( name, '\\' ))) name = p + 1;
++    if (wcslen( name ) < MAX_PATH)
++    {
++        wcscpy( key, L"Software\\Wine\\AppDefaults\\" );
++        wcscat( key, name );
++        wcscat( key, L"\\Mac Driver" );
++        if (!RegOpenKeyExW( HKEY_CURRENT_USER, key, 0, KEY_QUERY_VALUE, &hkey ))
++        {
++            if (!RegQueryValueExW( hkey, L"ColorDepth", NULL, &type, (BYTE *)buffer, &size ))
++            {
++                if (type == REG_DWORD) depth = *(DWORD *)buffer;
++                else if (type == REG_SZ)
++                    for (p = buffer; *p >= '0' && *p <= '9' && depth < 1000; p++)
++                        depth = depth * 10 + *p - '0';
++                if (depth != 8 && depth != 16 && depth != 24)
++                {
++                    WARN( "ignoring ColorDepth %d: not 8, 16 or 24\n", depth );
++                    depth = 0;
++                }
++            }
++            RegCloseKey( hkey );
++        }
++    }
++    if (depth) TRACE( "%s: the screen reports %d bits\n", debugstr_w(name), depth );
++    app_color_depth = depth;
++    return depth;
++}
++
+ /***********************************************************************
+  *           GetDeviceCaps    (GDI32.@)
+  */
+ INT WINAPI GetDeviceCaps( HDC hdc, INT cap )
+ {
++    INT ret, depth;
++
+     if (is_meta_dc( hdc )) return METADC_GetDeviceCaps( hdc, cap );
+     if (!get_dc_attr( hdc )) return FALSE;
+-    return NtGdiGetDeviceCaps( hdc, cap );
++    ret = NtGdiGetDeviceCaps( hdc, cap );
++    if (!(depth = get_app_color_depth()) || NtGdiGetDeviceCaps( hdc, TECHNOLOGY ) != DT_RASDISPLAY)
++        return ret;
++    if (cap == BITSPIXEL && ret > depth) return depth;
++    /* An 8-bit Windows screen is always a palette device, and programs
++       (Director 6 projectors) only install their palettes on one. */
++    if (depth == 8)
++    {
++        switch (cap)
++        {
++        case RASTERCAPS:  return ret | RC_PALETTE;
++        case SIZEPALETTE: return 256;
++        case NUMRESERVED: return 20;
++        case NUMCOLORS:   return 20;
++        }
++    }
++    return ret;
+ }
+ 
+ /***********************************************************************
+@@ -2393,6 +2459,15 @@ HPALETTE WINAPI SelectPalette( HDC hdc, HPALETTE palette, BOOL force_background
+     if (is_meta_dc( hdc )) return ULongToHandle( METADC_SelectPalette( hdc, palette ) );
+     if (!(dc_attr = get_dc_attr( hdc ))) return FALSE;
+     if (dc_attr->emf && !EMFDC_SelectPalette( dc_attr, palette )) return 0;
++    /* At a ColorDepth of 8, note the program's own palette (more entries
++       than the default 20) when it's selected for the foreground into a
++       screen DC (not a memory DC, where programs build offscreen pictures,
++       and which doesn't change what Windows' system palette holds); see
++       GetSystemPaletteEntries. */
++    if (!force_background && get_app_color_depth() == 8 &&
++        GetObjectType( hdc ) == OBJ_DC && NtGdiGetDeviceCaps( hdc, TECHNOLOGY ) == DT_RASDISPLAY &&
++        GetPaletteEntries( palette, 0, 0, NULL ) > 20)
++        app_foreground_palette = palette;
+     return pfnSelectPalette( hdc, palette, force_background );
+ }
+ 
+diff --git a/dlls/gdi32/gdi_private.h b/dlls/gdi32/gdi_private.h
+--- a/dlls/gdi32/gdi_private.h
++++ b/dlls/gdi32/gdi_private.h
+@@ -32,6 +32,8 @@
+ void set_gdi_client_ptr( HGDIOBJ handle, void *ptr );
+ void *get_gdi_client_ptr( HGDIOBJ handle, DWORD type );
+ DC_ATTR *get_dc_attr( HDC hdc );
++extern int get_app_color_depth(void);
++extern HPALETTE app_foreground_palette;
+ HGDIOBJ get_full_gdi_handle( HGDIOBJ handle );
+ void GDI_hdc_using_object( HGDIOBJ obj, HDC hdc, void (*delete)( HDC hdc, HGDIOBJ handle ));
+ void GDI_hdc_not_using_object( HGDIOBJ obj, HDC hdc );
+diff --git a/dlls/gdi32/objects.c b/dlls/gdi32/objects.c
+--- a/dlls/gdi32/objects.c
++++ b/dlls/gdi32/objects.c
+@@ -801,6 +801,41 @@ UINT WINAPI GetSystemPaletteEntries( HDC hdc, UINT start, UINT count, PALETTEENT
+ {
+     UINT i, ret;
+ 
++    /* At a ColorDepth of 8 the program sees a 256-colour screen, and reads
++       the system palette to learn what its pixels will show as: answer as
++       Windows would once its foreground palette was realized, the 20 static
++       colours at either end and the palette's own entries, at their own
++       indices, between them.  Read again at each call, so a palette the
++       program changes or animates is followed. */
++    if (get_app_color_depth() == 8 && NtGdiGetDeviceCaps( hdc, TECHNOLOGY ) == DT_RASDISPLAY)
++    {
++        PALETTEENTRY pal[256];
++        UINT n = 0;
++
++        if (!entries) return 256;
++        if (start >= 256) return 0;
++        if (start + count > 256) count = 256 - start;
++        /* a palette deleted since gives no entries: forget it */
++        if (app_foreground_palette && !(n = GetPaletteEntries( app_foreground_palette, 0, 256, pal )))
++            app_foreground_palette = 0;
++        for (i = 0; i < count; i++)
++        {
++            UINT idx = start + i;
++            if (idx < 10)
++                entries[i] = default_system_palette_low[idx];
++            else if (idx >= 246)
++                entries[i] = default_system_palette_high[idx - 246];
++            else if (idx < n)
++            {
++                entries[i] = pal[idx];
++                entries[i].peFlags = 0;
++            }
++            else
++                memset( &entries[i], 0, sizeof(entries[i]) );
++        }
++        return count;
++    }
++
+     ret = NtGdiDoPalette( hdc, start, count, (void *)entries,
+                           NtGdiGetSystemPaletteEntries, FALSE );
+     if (ret) return ret;
