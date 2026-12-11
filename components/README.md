@@ -62,7 +62,9 @@ redistributables). Its `<version>.sh` pins upstream's tarball
 - `STANDALONE_TOOLCHAIN`, `STANDALONE_TOOLCHAIN_ARM64`: the toolchains
   whose `DEPLOYMENT_TARGET` and Xcode build it takes, so it runs wherever
   that platform's Wine builds run (macOS 10.15 for x86_64, 27.0 for
-  arm64). Nothing else of theirs is used;
+  arm64). Nothing else of theirs is used. `STANDALONE_MIN_MACOS_<arch>`
+  sets a lower minimum for a platform (cabextract's arm64: 11.0, since
+  only Wine's own loader needs 27);
 - `STANDALONE_PROGRAMS`: the programs the archive holds, in `bin/`.
 
 `./wmb standalone <name> <version>` (`build/standalone.sh`, with

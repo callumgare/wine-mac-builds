@@ -29,5 +29,8 @@ COMPONENT_EPOCH=1794462844
 STANDALONE_PLATFORMS=(x86_64 arm64)
 STANDALONE_TOOLCHAIN="20261115"
 STANDALONE_TOOLCHAIN_ARM64="20261203"
+# arm64 Wine needs macOS 27 (its loader); cabextract doesn't, and runs on
+# every macOS for Apple silicon. From build2 (build1's arm64 was 27.0).
+STANDALONE_MIN_MACOS_arm64="11.0"
 # What the archive holds besides the licence texts (bin/cabextract).
 STANDALONE_PROGRAMS=(cabextract)

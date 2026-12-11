@@ -48,6 +48,16 @@ if [[ $WMB_ARCH == arm64 ]]; then TOOLCHAIN="$STANDALONE_TOOLCHAIN_ARM64"; else 
 # shellcheck source=/dev/null
 source "$WMB_ROOT/toolchains/$TOOLCHAIN.sh"
 [[ ${TOOLCHAIN_ARCH:-x86_64} == "$WMB_ARCH" ]] || die "toolchain $TOOLCHAIN is for ${TOOLCHAIN_ARCH:-x86_64}, not $WMB_ARCH"
+# A component may set a lower minimum than the toolchain's for a platform
+# (STANDALONE_MIN_MACOS_<arch>): arm64 Wine needs macOS 27 for its loader,
+# but a plain program runs on any macOS for Apple silicon (11.0). The
+# weak-import check below holds it to that minimum.
+mvar="STANDALONE_MIN_MACOS_$WMB_ARCH"
+if [[ -n ${!mvar:-} ]]; then
+    [[ "$(ver_num "${!mvar}")" -le "$(ver_num "$DEPLOYMENT_TARGET")" ]] ||
+        die "$mvar (${!mvar}) is above toolchain $TOOLCHAIN's $DEPLOYMENT_TARGET"
+    DEPLOYMENT_TARGET="${!mvar}"
+fi
 
 BUILD_NUMBER="${WMB_BUILD_NUMBER:-0}"
 [[ "$BUILD_NUMBER" =~ ^(0|[1-9][0-9]*)$ ]] || die "WMB_BUILD_NUMBER='$BUILD_NUMBER' isn't a number"
