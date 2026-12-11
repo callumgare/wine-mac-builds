@@ -209,6 +209,10 @@ serve_sign_requests() {
 # images) they run `diskutil image info`, which once wedged the Mac's disk
 # image service (see AGENTS.md, Tart build VMs).
 vm_running() { pgrep -qf "tart run ${VM}( |\$)"; }
+# Nor Tart's automatic pruning, which `tart clone` starts when space is
+# short and which sizes every cached image the same way. Free space is
+# checked above (require_free_gb).
+export TART_NO_AUTO_PRUNE=1
 
 if [[ $QUICK -eq 1 && -d "${TART_HOME:-$HOME/.tart}/vms/$VM" ]]; then
     # A run that just ended may still be shutting it down.
