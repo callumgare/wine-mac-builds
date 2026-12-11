@@ -132,13 +132,25 @@ take_ccache_lock() {
     fi
     return 1
 }
+# limit <seconds> <command…>: run it, killed after that long (perl, as
+# macOS has no timeout command).
+limit() { perl -e 'alarm shift; exec @ARGV or die "$ARGV[0]: $!\n"' "$@"; }
 make_ccache_image() {
     local img="$1" dev
     log "Creating $img (${WMB_VM_CCACHE_GB:-40} GB, sparse, APFS volume $CCACHE_VOLUME)"
     dd if=/dev/zero of="$img.new" bs=1 count=0 seek="${WMB_VM_CCACHE_GB:-40}g" 2>/dev/null
-    dev="$(hdiutil attach -imagekey diskimage-class=CRawDiskImage -nomount "$img.new" | awk 'NR==1 {print $1}')"
-    diskutil eraseDisk APFS "$CCACHE_VOLUME" GPT "$dev" >/dev/null
-    hdiutil detach "$dev" >/dev/null
+    # A disk the Mac's disk service never finishes with blocks every attach
+    # on the Mac (AGENTS.md, Tart build VMs), so each step has a time limit
+    # (a long one: killing an attach part-way through leaves it orphaned),
+    # and the image is always detached.
+    dev="$(limit 600 hdiutil attach -imagekey diskimage-class=CRawDiskImage -nomount "$img.new" | awk 'NR==1 {print $1}')"
+    [[ "$dev" == /dev/disk* ]] || die "couldn't attach $img.new (look for it in hdiutil info)"
+    if ! limit 600 diskutil eraseDisk APFS "$CCACHE_VOLUME" GPT "$dev" >/dev/null; then
+        limit 600 hdiutil detach "$dev" >/dev/null || warn "hdiutil detach $dev didn't finish"
+        die "couldn't format $img.new as APFS"
+    fi
+    limit 600 hdiutil detach "$dev" >/dev/null ||
+        die "hdiutil detach $dev didn't finish: check hdiutil info before attaching anything else"
     mv "$img.new" "$img"
 }
 # (Not for quick builds: they reuse their compiled tree instead.)

@@ -580,6 +580,15 @@ projects.
   diskimagesiod that served the image did. To see whether a VM is
   running, use `pgrep -f "tart run <vm>( |$)"`, as vm.sh does. To see
   whether it exists, use `ls "$TART_HOME/vms"`.
+  The same `diskutil image info` ran cleanly on that image on 2026-12-07,
+  so it doesn't wedge every time, and the trigger isn't fully known. So
+  treat any `diskutil image info|attach` as able to wedge the Mac. Attach
+  images only with `hdiutil`, under a long time limit: a short one kills
+  the caller part-way and leaves the attach orphaned. Always detach what
+  you attached. Never kill a `diskimages-helper` whose image is still
+  mounted: the drive then can't be removed, and every attach on the Mac
+  waits 5 s. Before ejecting the disk Tart's images are on, check that
+  `hdiutil info` lists nothing from it.
 - The compiler cache (`WMB_VM_CCACHE=1`, on in CI) lives on a disk image
   attached to the VM, not on the share, for the same reason. A build with
   it must come out byte-identical to one without; when changing compiler
