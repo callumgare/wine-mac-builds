@@ -567,6 +567,19 @@ projects.
 - The shared folder (virtiofs) can keep serving a file's old contents after
   the host changes it. Copy files into a VM over `tart exec` (as `vm.sh`
   does), not through the share.
+- Don't run `tart list` or `tart get`. For a VM or image whose disk is
+  in Apple's ASIF format (the macOS 27 images, `macos-golden-gate-*`;
+  the file starts `shdw`), Tart 2.41 runs `diskutil image info --plist`
+  on it to report its size. On meeka (2026-12-11), one such call on the
+  93 GB golden-gate-xcode image never returned. The disk image service
+  (diskimagesiod) attached the image and never finished with its
+  disks, and from then on every `hdiutil attach` on the Mac, from any
+  account, waited 120 s and failed. A time limit on `tart list` doesn't
+  help: it ends Tart and leaves the `diskutil` running. Killing the
+  `diskutil` processes didn't clear it. `sudo kill -9` of the
+  diskimagesiod that served the image did. To see whether a VM is
+  running, use `pgrep -f "tart run <vm>( |$)"`, as vm.sh does. To see
+  whether it exists, use `ls "$TART_HOME/vms"`.
 - The compiler cache (`WMB_VM_CCACHE=1`, on in CI) lives on a disk image
   attached to the VM, not on the share, for the same reason. A build with
   it must come out byte-identical to one without; when changing compiler

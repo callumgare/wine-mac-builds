@@ -193,9 +193,12 @@ serve_sign_requests() {
         rm -rf "$t"
     done
 }
-vm_running() { tart list 2>/dev/null | grep -E "[[:space:]]${VM}[[:space:]].*running" >/dev/null; }
+# Not `tart list` or `tart get`: for an ASIF disk image (the macOS 27
+# images) they run `diskutil image info`, which once wedged the Mac's disk
+# image service (see AGENTS.md, Tart build VMs).
+vm_running() { pgrep -qf "tart run ${VM}( |\$)"; }
 
-if [[ $QUICK -eq 1 ]] && tart get "$VM" >/dev/null 2>&1; then
+if [[ $QUICK -eq 1 && -d "${TART_HOME:-$HOME/.tart}/vms/$VM" ]]; then
     # A run that just ended may still be shutting it down.
     for _ in $(seq 24); do vm_running || break; sleep 5; done
     vm_running && die "$VM is running: another quick build is using it"
