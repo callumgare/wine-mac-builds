@@ -105,7 +105,12 @@ projects.
   or not. A shell whose terminal is listed under Developer Tools (System
   Settings, Privacy & Security) is exempt from Gatekeeper, so run the
   check that matters, a downloaded and quarantined archive, as a user
-  without that.
+  without that. Right after notarization a file can still read
+  "Unnotarized Developer ID" for a few minutes, though the notary log's
+  `ticketContents` lists its cdhash: Apple's ticket hadn't reached
+  Gatekeeper's online lookup yet (cabextract 1.12 arm64, 2026-12-11,
+  under 5 minutes). `codesign -vvv --check-notarization -R=notarized
+  <file>` asks the same lookup.
 - `build/wine-arm64.provisionprofile` is for arm64 builds (`macos-arm64`,
   `WMB_ARCH=arm64`). From 11.23, WineHQ wraps the ARM64 loader in
   `wine.app` and signs it with
