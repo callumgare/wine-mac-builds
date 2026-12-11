@@ -73,6 +73,12 @@ flavour file): FEX and DXMT on arm64. Each version is pinned in
 toolchain builds and packaging bundles (MacPorts ports, MoltenVK,
 GStreamer), though BUILD-INFO.json lists those as components too.
 
+**Standalone component.** A component built and published on its own
+rather than bundled with Wine, for use beside it: cabextract. Its builds
+are named like Wine's (`cabextract-1.12-build1-macos-x86_64`) and pushed
+to GitHub's container registry, not to releases
+([components/README.md](../components/README.md)).
+
 ## What gets published
 
 **Build.** One build of a flavour and Wine version, numbered from 1:

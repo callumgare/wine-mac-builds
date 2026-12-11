@@ -60,6 +60,10 @@ projects.
   `build/components.py check`. See [components/README.md](components/README.md).
   `WMB_UNLISTED_PLATFORM=1` builds a platform the flavour doesn't list yet
   (local builds only), to test it before the flavour lists it.
+- Standalone components (cabextract) are built on their own with
+  `./wmb standalone <name> <version>` and pushed to GitHub's container
+  registry by `.github/workflows/standalone.yml`, not released; see
+  components/README.md.
 - `tests/regress/`: one small program per bug a fix guards against. See
   [tests/regress/README.md](tests/regress/README.md).
 - `build/`: the build steps (compile, package, smoke, regress, manifest,

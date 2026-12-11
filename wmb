@@ -14,6 +14,10 @@
 #   ./wmb host quick|build <flavour> <version>
 #                                        quick or build on this Mac, run in the user's
 #                                        GUI session (build/host.sh)
+#   ./wmb standalone <component> <version>
+#                                        build, test, sign, archive and notarize a
+#                                        standalone component (cabextract 1.12;
+#                                        build/standalone.sh)
 #   ./wmb regress --tree <release dir>   run the regression tests on an unpacked release
 #   ./wmb hostgl <build .tar.xz>         run the OpenGL tests on this Mac (vm.sh does this
 #                                        after a build, as VMs have no accelerated OpenGL)
@@ -76,6 +80,8 @@ case "$cmd" in
         if [[ ${WMB_LANE:-} != tart && ${WMB_HOST_GL:-1} == 1 ]]; then
             "$ROOT/build/hostgl.sh" "${WMB_OUT_DIR:-$ROOT/out}/wine-$( [[ $1 == wine ]] || echo "$1-")$2-quick$WMB_QUICK-macos-${WMB_ARCH:-x86_64}.tar.xz"
         fi ;;
+    standalone)
+        exec "$ROOT/build/standalone.sh" "$@" ;;
     host)
         exec "$ROOT/build/host.sh" "$@" ;;
     compile|components|package|smoke|regress|manifest|check|archive|hostgl|notarize)
@@ -83,6 +89,6 @@ case "$cmd" in
     vm)
         exec "$ROOT/build/vm.sh" "$@" ;;
     *)
-        sed -n '4,24p' "$0" | sed 's/^# \{0,1\}//' >&2
+        sed -n '4,28p' "$0" | sed 's/^# \{0,1\}//' >&2
         exit 2 ;;
 esac

@@ -7,7 +7,8 @@
 # notarize.sh <build .tar.xz>       notarize an already signed build again,
 #                                   when Apple's service failed or timed out
 #
-# Sends every Mach-O file of a Developer ID signed build (sign.sh) to Apple's
+# Sends every Mach-O file of a Developer ID signed build (sign.sh, or a
+# standalone component's: build/standalone.sh, which has no lib/) to Apple's
 # notary service and waits for its verdict. Apple then answers Gatekeeper's
 # online check for each file. Nothing is stapled: a ticket can only be
 # stapled to an app, a disk image or an installer package, not to loose
@@ -64,7 +65,8 @@ while read -r -d '' f; do
             cp -c "$f" "$S/$rel"
             n=$((n + 1)) ;;
     esac
-done < <(find "$T/bin" "$T/lib" -path "$T/lib/GStreamer.framework" -prune -o -path "$T/lib/wine/*-unix/wine.app" -prune -o -type f -print0)
+done < <(dirs=(); for d in "$T/bin" "$T/lib"; do [[ -d $d ]] && dirs+=("$d"); done
+         find "${dirs[@]}" -path "$T/lib/GStreamer.framework" -prune -o -path "$T/lib/wine/*-unix/wine.app" -prune -o -type f -print0)
 [[ ! -d $T/lib/GStreamer.framework ]] || cp -cR "$T/lib/GStreamer.framework" "$S/lib/"
 for app in "$T"/lib/wine/*-unix/wine.app; do
     [[ -d $app ]] || continue
@@ -72,7 +74,7 @@ for app in "$T"/lib/wine/*-unix/wine.app; do
     cp -cR "$app" "$S/${app#"$T/"}"
 done
 ditto -c -k --keepParent "$S" "$tmp/$BUILD_ID.zip"
-log "$n files and GStreamer.framework, $(( $(stat -f %z "$tmp/$BUILD_ID.zip") / 1000000 )) MB zipped"
+log "$n files$([[ -d $T/lib/GStreamer.framework ]] && echo " and GStreamer.framework"), $(( $(stat -f %z "$tmp/$BUILD_ID.zip") / 1000000 )) MB zipped"
 
 # --wait gives up after --timeout, but the submission carries on at Apple's
 # end: the ID is kept, and notarize.sh <tarball> sends the build again.

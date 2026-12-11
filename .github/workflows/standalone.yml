@@ -1,0 +1,216 @@
+# SPDX-License-Identifier: LGPL-2.1-or-later
+#
+# Builds a standalone component (components/README.md; cabextract 1.12) on
+# the self-hosted Mac, for each platform its pin file lists
+# (STANDALONE_PLATFORMS), one after the other under one build number, signed
+# with the Developer ID below and notarized. Then attests the files and
+# pushes each platform's to GitHub's container registry as an OCI artifact,
+# ghcr.io/<owner>/wine-mac-builds/<component>:<version>-build<N>-macos-<arch>,
+# one layer per file (<build ID>.tar.xz, -sources.tar.xz, .build-info.json,
+# .spdx.json, .notary.json, .SHA256SUMS), as the toolchain workflow does. A
+# layer's digest is its file's sha256, so a file is fetched by the sha256
+# pinned for it. Not a GitHub release: the releases page lists Wine builds.
+#
+# A tag is never pushed twice, and a pushed one is never replaced: those who
+# use a build pin its files by sha256. A rebuild is the next build number.
+#
+# Manual only; never on pull requests, whose code the self-hosted runner
+# must never run.
+
+name: standalone
+
+on:
+  workflow_dispatch:
+    inputs:
+      component:
+        description: Component (components/<name>/<version>.sh with STANDALONE_PLATFORMS)
+        default: cabextract
+        required: true
+      version:
+        description: Its version
+        required: true
+
+permissions: {}
+
+concurrency:
+  group: standalone-${{ inputs.component }}-${{ inputs.version }}
+  cancel-in-progress: false
+
+jobs:
+  # The build number: one more than the highest pushed for this component
+  # and version (registry tags <version>-build<N>-macos-<arch>).
+  number:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      packages: read
+    outputs:
+      build_number: ${{ steps.next.outputs.build_number }}
+      name: ${{ steps.next.outputs.name }}
+      platforms: ${{ steps.next.outputs.platforms }}
+    env:
+      COMPONENT: ${{ inputs.component }}
+      VERSION: ${{ inputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oras-project/setup-oras@ac735097e22fe643015b0d19645f7c9a69942128 # v2.0.4
+      - id: next
+        name: Next unused build number, and the platforms
+        run: |
+          [[ $COMPONENT =~ ^[a-z0-9-]+$ && $VERSION =~ ^[A-Za-z0-9.-]+$ ]] || { echo "::error::bad component or version"; exit 1; }
+          pin="components/$COMPONENT/$VERSION.sh"
+          [[ -f $pin ]] || { echo "::error::no $pin"; exit 1; }
+          platforms="$(bash -c 'source "$1"; echo "${STANDALONE_PLATFORMS[*]}"' _ "$pin")"
+          [[ -n $platforms ]] || { echo "::error::$pin has no STANDALONE_PLATFORMS: not a standalone component"; exit 1; }
+          repo="ghcr.io/${GITHUB_REPOSITORY,,}/$COMPONENT"
+          echo "$GH_TOKEN" | oras login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          # A repository that doesn't exist yet has no tags; any other error
+          # stops the run rather than reuse a number.
+          if ! tags="$(oras repo tags "$repo" 2> err)"; then
+            if grep -qiE 'not found|name unknown|404' err; then tags=""; else cat err; exit 1; fi
+          fi
+          last="$(grep -E "^${VERSION//./\\.}-build[0-9]+-macos-" <<<"$tags" | sed -E "s/^.*-build([0-9]+)-macos-.*$/\1/" | sort -n | tail -1 || true)"
+          n=$(( ${last:-0} + 1 ))
+          echo "Tags of $repo for $VERSION: highest build ${last:-none}, so this is build$n"
+          echo "build_number=$n" >> "$GITHUB_OUTPUT"
+          echo "name=$COMPONENT-$VERSION-build$n" >> "$GITHUB_OUTPUT"
+          echo "Platforms: $platforms"
+          echo "platforms=$(printf '%s\n' $platforms | jq -R . | jq -sc .)" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: number
+    runs-on: [self-hosted, wmb-tart]
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    strategy:
+      matrix:
+        arch: ${{ fromJSON(needs.number.outputs.platforms) }}
+      max-parallel: 1
+      fail-fast: true
+    env:
+      COMPONENT: ${{ inputs.component }}
+      VERSION: ${{ inputs.version }}
+      WMB_ARCH: ${{ matrix.arch }}
+      WMB_BUILD_NUMBER: ${{ needs.number.outputs.build_number }}
+      BUILD_ID: ${{ needs.number.outputs.name }}-macos-${{ matrix.arch }}
+      # Signed from the runner user's login keychain and notarized with its
+      # notarytool profile, in its GUI session (standalone.sh, gui_job).
+      WMB_SIGN_IDENTITY: "Developer ID Application: Callum Gare (8VJ5DZRB7T)"
+      WMB_NOTARY_PROFILE: notary
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build
+        run: |
+          rm -rf dist work; mkdir dist
+          WMB_OUT_DIR="$PWD/dist" WMB_WORK_DIR="$PWD/work" ./wmb standalone "$COMPONENT" "$VERSION"
+          ls -l dist
+          [[ -f dist/$BUILD_ID.notary.json ]] || { echo "::error::not notarized"; exit 1; }
+      - name: Clean up
+        if: always()
+        run: rm -rf work
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ env.BUILD_ID }}
+          path: dist/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  publish:
+    needs: [number, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    env:
+      COMPONENT: ${{ inputs.component }}
+      NAME: ${{ needs.number.outputs.name }}
+      ARCHES: ${{ join(fromJSON(needs.number.outputs.platforms), ' ') }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: ${{ needs.number.outputs.name }}-macos-*
+          path: dist
+          merge-multiple: true
+
+      - name: Check the files against SHA256SUMS, and that Apple notarized them
+        working-directory: dist
+        run: |
+          for arch in $ARCHES; do
+            id="$NAME-macos-$arch"
+            [[ -f $id.SHA256SUMS ]] || { echo "::error::no $id.SHA256SUMS"; exit 1; }
+            status="$(jq -r .status "$id.notary.json")"
+            [[ $status == Accepted ]] || { echo "::error::$arch: notarization status $status"; exit 1; }
+            echo "$arch notarized: submission $(jq -r .submission_id "$id.notary.json")"
+          done
+          sha256sum -c ./*.SHA256SUMS
+
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            dist/*.tar.xz
+            dist/*.json
+
+      # One subject per attestation, so one step per platform.
+      - if: contains(fromJSON(needs.number.outputs.platforms), 'x86_64')
+        uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
+        with:
+          subject-path: dist/${{ needs.number.outputs.name }}-macos-x86_64.tar.xz
+          sbom-path: dist/${{ needs.number.outputs.name }}-macos-x86_64.spdx.json
+
+      - if: contains(fromJSON(needs.number.outputs.platforms), 'arm64')
+        uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
+        with:
+          subject-path: dist/${{ needs.number.outputs.name }}-macos-arm64.tar.xz
+          sbom-path: dist/${{ needs.number.outputs.name }}-macos-arm64.spdx.json
+
+      - uses: oras-project/setup-oras@ac735097e22fe643015b0d19645f7c9a69942128 # v2.0.4
+
+      - name: Push to GitHub's container registry
+        working-directory: dist
+        run: |
+          repo="ghcr.io/${GITHUB_REPOSITORY,,}/$COMPONENT"
+          run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          echo "$GH_TOKEN" | oras login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          for arch in $ARCHES; do
+            ref="$repo:${NAME#"$COMPONENT-"}-macos-$arch"
+            if oras manifest fetch "$ref" >/dev/null 2>&1; then
+              echo "::error::$ref already exists; a build is never replaced"
+              exit 1
+            fi
+          done
+          for arch in $ARCHES; do
+            id="$NAME-macos-$arch"
+            ref="$repo:${NAME#"$COMPONENT-"}-macos-$arch"
+            licence="$(jq -r .component.license "$id.build-info.json")"
+            oras push "$ref" \
+              --artifact-type application/vnd.wmb.standalone.v1 \
+              --annotation "org.opencontainers.image.title=$id" \
+              --annotation "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+              --annotation "org.opencontainers.image.revision=$GITHUB_SHA" \
+              --annotation "org.opencontainers.image.licenses=$licence" \
+              --annotation "org.opencontainers.image.description=$id: built from commit $GITHUB_SHA by run $run." \
+              "$id.tar.xz:application/x-xz" \
+              "$id-sources.tar.xz:application/x-xz" \
+              "$id.build-info.json:application/json" \
+              "$id.spdx.json:application/spdx+json" \
+              "$id.notary.json:application/json" \
+              "$id.SHA256SUMS:text/plain"
+            {
+              echo "Pushed \`$ref\`:"
+              echo '```'
+              cat "$id.SHA256SUMS"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          done
