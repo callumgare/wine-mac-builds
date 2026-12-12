@@ -38,7 +38,8 @@ No test: the window is a few milliseconds of dlopen while another thread
  suspends this one; without a shim holding dyld's lock (injected with
  DYLD_INSERT_LIBRARIES, which the regression suite doesn't do) it wasn't
  seen in 9 loaded launches. Second Chance's shim reproduction is the check.
-Status: 11.23: 2026-12-12: written; not yet in a build
+Status: 11.23: 2026-12-12: quick build (quick20261212T112722) sent to Second Chance
+ for its shim trials; not yet confirmed
 
 diff --git a/dlls/ntdll/unix/virtual.c b/dlls/ntdll/unix/virtual.c
 --- a/dlls/ntdll/unix/virtual.c
