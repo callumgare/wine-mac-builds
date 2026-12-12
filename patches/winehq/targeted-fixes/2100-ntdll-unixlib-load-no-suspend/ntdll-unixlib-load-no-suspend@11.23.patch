@@ -1,0 +1,101 @@
+SPDX-License-Identifier: LGPL-2.1-or-later
+Summary: Don't let a thread be suspended while it loads or unloads a Unix library by name
+Category: system
+Kind: fix
+Origin: wine-mac-builds
+Upstream: candidate (draft in .local/bug-reports/)
+Why: SuspendThread reaches a thread as SIGUSR1, and usr1_handler stops it
+ wherever it is in a syscall. load_unixlib_by_name (MemoryWineLoadUnixLibByName,
+ __wine_load_unix_lib: mmdevapi loading winecoreaudio.so, for one) calls
+ dlopen with suspend signals open, so a thread can be stopped inside dyld
+ holding dyld's loader lock. load_builtin_unixlib calls dlopen holding
+ virtual_mutex (signals blocked), so another thread loading a builtin's
+ Unix library then waits for dyld's lock while holding virtual_mutex, and
+ any thread that calls VirtualQuery waits for virtual_mutex. When that
+ thread is the one that did the suspending (Chromium's stack sampling
+ profiler suspends a thread, then queries its stack), nothing can move
+ again. Now the dlopen, the dlsym after it and the dlclose on its failure
+ path, and MemoryWineUnloadUnixLib's dlclose, run with server_block_set
+ blocked, as load_builtin_unixlib's do: a suspend waits until they return.
+ The library's init function still runs with signals open, as it does in
+ load_builtin_unixlib.
+Programs: Steam's client (steamwebhelper.exe, its CEF/Chromium browser
+ process): held at "Starting Steam" for good. Its main thread
+ (CrBrowserMain) suspended inside dlopen of winecoreaudio.so,
+ Chrome_InProcGpuThread in dlopen holding virtual_mutex, and the
+ StackSamplingProfiler waiting for virtual_mutex (Second Chance's reports,
+ 2026-12-05 and 2026-12-10)
+Seen on: macOS 27 (Apple Silicon, Rosetta) and macOS 15 (Intel), Wine
+ 11.23 macfixes, in Second Chance's reports; reproduced on meeka (M1 Max,
+ macOS 27.2.1) with a shim that holds dyld's lock while winecoreaudio.so
+ is added: 2 of 4 and 2 of 9 launches deadlocked, none recovered
+Uncertain: the same hazard is in dlopen_dll (.so builtins, which macOS
+ builds don't use) and in other dlopen calls made outside Wine's locks by
+ Unix libraries themselves (winemac.so loading frameworks, for one); not
+ changed here.
+Related: ntdll-suspend-context-syscall-return
+No test: the window is a few milliseconds of dlopen while another thread
+ suspends this one; without a shim holding dyld's lock (injected with
+ DYLD_INSERT_LIBRARIES, which the regression suite doesn't do) it wasn't
+ seen in 9 loaded launches. Second Chance's shim reproduction is the check.
+Status: 11.23: 2026-12-12: written; not yet in a build
+
+diff --git a/dlls/ntdll/unix/virtual.c b/dlls/ntdll/unix/virtual.c
+--- a/dlls/ntdll/unix/virtual.c
++++ b/dlls/ntdll/unix/virtual.c
+@@ -6218,16 +6218,35 @@
+                 NTSTATUS (*entry)(void) = NULL;
+                 const void *funcs;
+                 void *handle;
++                sigset_t sigset;
+ 
+-                if ((status = load_unixlib_by_name( name, &handle ))) return status;
++                /* dlopen, dlsym and dlclose take dyld's loader lock. Keep
++                 * suspend signals out while they run, as load_builtin_unixlib
++                 * does: a thread suspended inside them would hold the lock
++                 * until it is resumed, and a thread waiting for the lock while
++                 * it holds virtual_mutex (load_builtin_unixlib) would then stop
++                 * the suspender's VirtualQuery, and so the resume, for good. */
++                pthread_sigmask( SIG_BLOCK, &server_block_set, &sigset );
++                if ((status = load_unixlib_by_name( name, &handle )))
++                {
++                    pthread_sigmask( SIG_SETMASK, &sigset, NULL );
++                    return status;
++                }
+                 res[0] = (UINT_PTR)handle;
+-                if (!(status = get_unixlib_funcs( handle, info_class == MemoryWineLoadUnixLibByNameWow64,
+-                                                  &funcs, &entry )))
++                status = get_unixlib_funcs( handle, info_class == MemoryWineLoadUnixLibByNameWow64,
++                                            &funcs, &entry );
++                pthread_sigmask( SIG_SETMASK, &sigset, NULL );
++                if (!status)
+                 {
+                     res[1] = (UINT_PTR)funcs;
+                     if (entry) status = entry();
+                 }
+-                if (status) dlclose( handle );
++                if (status)
++                {
++                    pthread_sigmask( SIG_BLOCK, &server_block_set, &sigset );
++                    dlclose( handle );
++                    pthread_sigmask( SIG_SETMASK, &sigset, NULL );
++                }
+                 else memcpy( buffer, res, min( len, sizeof(res) ));
+                 return status;
+             }
+@@ -6237,8 +6256,14 @@
+             if (process == GetCurrentProcess())
+             {
+                 const unixlib_module_t *handle = addr;
++                sigset_t sigset;
++                int ret;
+ 
+-                if (!dlclose( (void *)(UINT_PTR)*handle )) return STATUS_SUCCESS;
++                /* as above: no suspend while dlclose holds dyld's lock */
++                pthread_sigmask( SIG_BLOCK, &server_block_set, &sigset );
++                ret = dlclose( (void *)(UINT_PTR)*handle );
++                pthread_sigmask( SIG_SETMASK, &sigset, NULL );
++                if (!ret) return STATUS_SUCCESS;
+             }
+             return STATUS_INVALID_HANDLE;
+ 
