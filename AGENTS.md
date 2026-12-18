@@ -566,7 +566,10 @@ projects.
   in a native x86_64 program, 77-120 under Wine, 79-86 under FEX on the
   arm64 build; about 0 with the data on another page; macOS 27.2.1, M1
   Max, load 50-99). Wine adds nothing, so whether such a program finishes
-  in time depends on how busy the Mac is.
+  in time depends on how busy the Mac is. The limit is Armadillo's own:
+  the parent decrypts itself (~45 s at ~97%), then gives the child about
+  35-40 s before both exit, 84-94 s after Play; the Game Manager then
+  logs `HandleError <SKU> 802`.
 - `tools/scan16 <game folder>` reads every Windows file's headers and lists
   the 16-bit ones (NE), DOS ones, and 32-bit ones that import 16-bit
   thunks (LoadLibrary16, QT_Thunk and the like, often by ordinal). No 16-bit
