@@ -551,6 +551,22 @@ projects.
   hang was Wine's d3dx9_30 `DrawText` word wrap, run in place of the
   game's own d3dx9_30.dll. A `+font` trace that measures thousands of
   strings where 10.0 measured hundreds was the sign.
+- When a program another process debugs (Armadillo's child) looks stuck,
+  `tools/thread-peek <pid> [count] [ms]` (build it 32- or 64-bit to match)
+  prints each thread's registers, the protection of the page EIP is on and
+  the code around it, without debugging it. Run it in the same prefix with
+  the same wine. With `sample`, compare the stuck thread with a plain
+  `jmp $`: that sits at one Rosetta JIT address in every sample. A thread
+  at a new JIT address in every sample is having its code retranslated
+  all the time. Found this way (2026-12-18, macfixes 11.23 build4):
+  Big Fish trials that failed activation weren't on 2043's stale
+  `jmp $`; their children were decrypting their code in place, layer by
+  layer, on the page they ran from. Every write to the page a loop runs
+  from costs Rosetta about 0.1 ms (xor loop, 1500 bytes: 87-132 µs a byte
+  in a native x86_64 program, 77-120 under Wine, 79-86 under FEX on the
+  arm64 build; about 0 with the data on another page; macOS 27.2.1, M1
+  Max, load 50-99). Wine adds nothing, so whether such a program finishes
+  in time depends on how busy the Mac is.
 - `tools/scan16 <game folder>` reads every Windows file's headers and lists
   the 16-bit ones (NE), DOS ones, and 32-bit ones that import 16-bit
   thunks (LoadLibrary16, QT_Thunk and the like, often by ordinal). No 16-bit
