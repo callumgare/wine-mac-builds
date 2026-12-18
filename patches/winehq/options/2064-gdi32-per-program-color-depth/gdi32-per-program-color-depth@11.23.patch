@@ -33,7 +33,7 @@ Why: Some old programs (Director projectors among them) refuse to start, or
  entries come back black, as they do before any palette is noted).
 Programs: Webmaster (a Director 7 projector): needs an 8-bit screen to pass
  its 256-colour check; I SPY Spooky Mansion (a Director 6 projector):
- wrong colours on every screen without RC_PALETTE
+ wrong colours on every screen without RC_PALETTE (from the 11.23 copy)
 Enable: reg HKCU\Software\Wine\AppDefaults\<exe>\Mac Driver\ColorDepth = 8, 16 or 24 (REG_SZ or REG_DWORD) (per program; no global value)
 Uncertain: palette changes show at the program's next draw; one that
  animates its palette without redrawing (AnimatePalette alone) won't show
