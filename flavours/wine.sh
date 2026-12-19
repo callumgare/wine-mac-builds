@@ -14,7 +14,7 @@ FLAVOUR_DESCRIPTION="WineHQ's release, with only the changes needed to build and
 PATCH_BASE=winehq
 PATCH_SETS=(build packaging)
 # The Wine versions this flavour is built for.
-VERSIONS=(10.0 10.1 10.2 10.3 10.4 10.5 10.6 10.7 10.8 10.9 10.10 10.11 10.12 10.13 10.14 10.15 10.16 10.17 10.18 10.19 10.20 11.0-rc1 11.0-rc2 11.0-rc3 11.0-rc4 11.0-rc5 11.0 11.1 11.2 11.3 11.4 11.5 11.6 11.7 11.8 11.9 11.10 11.11 11.12 11.13 11.14 11.15 11.16 11.17 11.18 11.19 11.20 11.21 11.22 11.23 12.0-rc1 12.0-rc2)
+VERSIONS=(10.0 10.1 10.2 10.3 10.4 10.5 10.6 10.7 10.8 10.9 10.10 10.11 10.12 10.13 10.14 10.15 10.16 10.17 10.18 10.19 10.20 11.0-rc1 11.0-rc2 11.0-rc3 11.0-rc4 11.0-rc5 11.0 11.1 11.2 11.3 11.4 11.5 11.6 11.7 11.8 11.9 11.10 11.11 11.12 11.13 11.14 11.15 11.16 11.17 11.18 11.19 11.20 11.21 11.22 11.23 12.0-rc1 12.0-rc2 12.0-rc3)
 # The platforms each version is built for: PLATFORMS_<version, with . and -
 # as _>. A version without one is built for x86_64 only. arm64 builds need
 # Wine 11.23 or later and macOS 27; plain Wine's run arm64 Windows programs
@@ -22,6 +22,7 @@ VERSIONS=(10.0 10.1 10.2 10.3 10.4 10.5 10.6 10.7 10.8 10.9 10.10 10.11 10.12 10
 PLATFORMS_11_23=(x86_64 arm64)
 PLATFORMS_12_0_rc1=(x86_64 arm64)
 PLATFORMS_12_0_rc2=(x86_64 arm64)
+PLATFORMS_12_0_rc3=(x86_64 arm64)
 
 # Configure options: Gcenx's wine-devel Portfile at fc0301b, with the
 # default +gstreamer variant. Paths that depend on the toolchain are added
