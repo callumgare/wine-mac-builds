@@ -67,13 +67,17 @@ for tag in "${TAGS[@]}"; do
     BUILT="$COMMIT"
 done
 # GitHub marks the most recently published release "Latest". A build of an
-# older Wine version than the current Latest's (a backfill) mustn't take it.
-wine_version() { sed -E 's/^.*-([0-9]+\.[0-9]+)-build[0-9]+-macos-.*$/\1/' <<< "$1"; }
+# older Wine version than the current Latest's (a backfill) mustn't take it,
+# nor must a release candidate's.
+wine_version() { sed -E 's/^.*-([0-9]+\.[0-9]+(\.[0-9]+)?(-rc[0-9]+)?)-build[0-9]+-macos-.*$/\1/' <<< "$1"; }
 LATEST="$(gh api "repos/$REPO/releases/latest" --jq .tag_name 2>/dev/null || true)"
 latest=()
 if [[ -n "$LATEST" ]]; then
     have="$(wine_version "$LATEST")" new="$(wine_version "${TAGS[0]}")"
-    if [[ "$new" != "$have" && "$(printf '%s\n%s\n' "$new" "$have" | sort -V | tail -1)" == "$have" ]]; then
+    if [[ "$new" == *-rc* ]]; then
+        latest=(--latest=false)
+        echo "Wine $new is a release candidate: not marking it Latest"
+    elif [[ "$new" != "$have" && "$(printf '%s\n%s\n' "$new" "$have" | sort -V | tail -1)" == "$have" ]]; then
         latest=(--latest=false)
         echo "Wine $new is older than the Latest release's ($LATEST): not marking it Latest"
     fi
