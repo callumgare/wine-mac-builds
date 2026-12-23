@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
 #
 # slow-fork <command> [args...]: runs the command with slow-fork.c (see
-# there) loaded into every Wine process, so that fork() waits 30 s in the
+# there) loaded into every Wine process, so that fork() and, under Rosetta,
+# dlclose() wait 30 s in the
 # process of the program the last argument names, once that program has
 # created the file WMB_SLOW_FORK_FILE names. The library is compiled
 # once per version of it. Skips the test (77) when there's no C compiler

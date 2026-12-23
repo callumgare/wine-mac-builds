@@ -582,6 +582,17 @@ projects.
   integration runs used it, and not at all later the same day with 40
   busy loops. Windows thread priorities don't make such threads (IDLE is
   Mach priority 0, which never runs; LOWEST is 17, which runs).
+- The same wait can hold `dlclose` and a first `dlopen` (Steam and Big
+  Fish's Game Manager, 2026-12-24): the thread spins in "Rosetta Runtime
+  Routines" under dyld's `removeLoaders`, and others wait on
+  `virtual_mutex` and `loader_section`. Rosetta stops every other thread
+  before it unmaps or reprotects a macOS library's code, one at a time, and
+  spins on one that is inside Rosetta's own work until it leaves. To find
+  out whether an operation does this without provoking the freeze, time it
+  in a native x86_64 program with 0, 100 and 300 idle threads: `dlclose`,
+  `mprotect` of library code, `fork` and `dlopen` take longer with each
+  thread; `munmap` of other code and `posix_spawn` hardly do.
+  `ntdll-rosetta-keep-unixlibs` stops Wine unloading its Unix libraries.
 - `tools/scan16 <game folder>` reads every Windows file's headers and lists
   the 16-bit ones (NE), DOS ones, and 32-bit ones that import 16-bit
   thunks (LoadLibrary16, QT_Thunk and the like, often by ordinal). No 16-bit

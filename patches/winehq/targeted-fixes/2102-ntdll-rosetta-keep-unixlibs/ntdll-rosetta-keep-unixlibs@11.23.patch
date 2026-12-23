@@ -1,0 +1,102 @@
+SPDX-License-Identifier: LGPL-2.1-or-later
+Summary: Rosetta 2: keep Unix libraries loaded instead of calling dlclose
+Category: cpu
+Kind: workaround
+Origin: wine-mac-builds
+Upstream: no
+Why: Under Rosetta, unmapping a macOS library's code first stops every other
+ thread of the process. Rosetta suspends each one and, when it finds it in
+ the middle of Rosetta's own work, resumes it and spins until it's out. A
+ thread that gets no CPU time on a busy Mac never gets there, so dlclose
+ spins for minutes. Wine calls it when a builtin DLL is freed, holding
+ virtual_mutex and the PE loader lock, so every thread that allocates
+ memory or loads a DLL stops too. wined3d frees winevulkan.dll each time
+ it's done with its Vulkan adapter. Under Rosetta the Unix library now
+ stays loaded, and loading its DLL again gets the same library with its
+ static data as it was left. The libraries set what they need again when
+ their DLL is loaded. Natively nothing changes.
+Programs: Steam's client: its main thread span for over 2 minutes, and two
+ game installs failed ("No connection"); Big Fish's Game Manager
+ (bfgclient.exe), the same stack in its GPU thread
+Seen on: macOS 27.2.1 (M1 Max) at load averages around 700: Second Chance's
+ full run 13 on quick20261223T013415
+Uncertain: the library was winevulkan.so by inference (missing from both
+ processes' image lists). The endless spin hasn't been reproduced on
+ demand. What takes that route was measured by adding idle threads to a
+ native x86_64 program (macOS 27.2.1, M1 Max; median us with 0, 100 and
+ 300): dlclose 133, 1139, 2445; mprotect of library code 18, 528, 1491;
+ fork 2239, 3146, 5021; munmap of code that isn't a library's 2, 4, 7;
+ dlclose of a library still in use 4, 4, 4. The first dlopen of a library
+ does it too (614, 1175, 1546), so loading one can still wait; this only
+ saves the unload and the loads after it
+Expects before it: ntdll-is-apple-silicon, ntdll-unixlib-load-no-suspend
+Related: ntdll-rosetta-posix-spawn
+Status: 11.23: 2026-12-24: quick20261223T212323 passed free-library-no-dlclose
+ (freeing winevulkan.dll took 0-1 ms; quick20261223T013415, without this,
+ 30 s each time with dlclose slowed). crypt32, secur32, winspool, opengl32
+ and winecoreaudio still worked when loaded, used and freed three times.
+ Not yet confirmed with Steam on a busy Mac
+
+diff --git a/dlls/ntdll/unix/virtual.c b/dlls/ntdll/unix/virtual.c
+--- a/dlls/ntdll/unix/virtual.c
++++ b/dlls/ntdll/unix/virtual.c
+@@ -730,9 +730,30 @@
+ 
+     return NULL;
+ }
++
+ 
++#ifdef __APPLE__
++static int is_apple_silicon(void);
++#endif
+ 
+ /***********************************************************************
++ *           close_unixlib
++ *
++ * Under Rosetta, unmapping a library's code waits for every other thread of the
++ * process to stop. One that gets no CPU time on a busy Mac can hold dlclose there
++ * for minutes, with virtual_mutex and the PE loader lock held. Keep the library
++ * loaded instead: loading it again returns the same one.
++ */
++static int close_unixlib( void *handle )
++{
++#ifdef __APPLE__
++    if (is_apple_silicon()) return 0;
++#endif
++    return dlclose( handle );
++}
++
++
++/***********************************************************************
+  *           release_builtin_module
+  */
+ static void release_builtin_module( void *module )
+@@ -742,8 +763,8 @@
+     if (!builtin) return;
+     if (--builtin->refcount) return;
+     list_remove( &builtin->entry );
+-    if (builtin->handle) dlclose( builtin->handle );
+-    if (builtin->unix_handle) dlclose( builtin->unix_handle );
++    if (builtin->handle) close_unixlib( builtin->handle );
++    if (builtin->unix_handle) close_unixlib( builtin->unix_handle );
+     free( builtin->unix_path );
+     free( builtin );
+ }
+@@ -6244,7 +6265,7 @@
+                 if (status)
+                 {
+                     pthread_sigmask( SIG_BLOCK, &server_block_set, &sigset );
+-                    dlclose( handle );
++                    close_unixlib( handle );
+                     pthread_sigmask( SIG_SETMASK, &sigset, NULL );
+                 }
+                 else memcpy( buffer, res, min( len, sizeof(res) ));
+@@ -6261,7 +6282,7 @@
+ 
+                 /* as above: no suspend while dlclose holds dyld's lock */
+                 pthread_sigmask( SIG_BLOCK, &server_block_set, &sigset );
+-                ret = dlclose( (void *)(UINT_PTR)*handle );
++                ret = close_unixlib( (void *)(UINT_PTR)*handle );
+                 pthread_sigmask( SIG_SETMASK, &sigset, NULL );
+                 if (!ret) return STATUS_SUCCESS;
+             }

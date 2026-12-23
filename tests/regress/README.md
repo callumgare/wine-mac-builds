@@ -32,6 +32,7 @@ bundles, as `<component>:<patch>`.
 | **CPU and Rosetta** | | |
 | `cpuid-host-features` | `ntdll-macos-id-regs` | on arm64 with FEX, x86 programs see no SSE4.2, AES, PCLMULQDQ or SHA: ntdll gave FEX no ID register values on macOS, so it took the CPU for a bare ARMv8.0 one |
 | `create-process-no-fork` | `ntdll-rosetta-posix-spawn` | under Rosetta, fork() waits for every other thread of the process to stop, and on a busy Mac a starved background-QoS thread held CreateProcess there for minutes (Big Fish's Game Manager starting its downloader). The wait can't be produced on demand, so `slow-fork` makes fork() slow and the test checks that starting a Windows or Unix program doesn't fork |
+| `free-library-no-dlclose` | `ntdll-rosetta-keep-unixlibs` | under Rosetta, dlclose() waits for every other thread of the process to stop, and on a busy Mac a thread that got no CPU time held it there for minutes, with Wine's memory and loader locks held (Steam, when wined3d freed `winevulkan.dll`). `slow-fork` makes dlclose() slow, and the test checks that freeing `winevulkan.dll` doesn't call it and that loading it again works |
 | `cross-process-code-write` | `ntdll-rosetta-cross-process-code-writes` | Rosetta keeps running old code after another process rewrites it (Armadillo, Big Fish games) |
 | `cross-process-data-write` | `ntdll-rosetta-cross-process-code-writes` | the fix for the above makes a written page of an image `PAGE_NOACCESS` for a moment, even a data page, so a program whose `.data` another process writes (trainers, mod loaders, DRM parents) dies when its threads read it |
 | `debug-registers` | `ntdll-rosetta-debug-registers` | a thread setting its own debug registers fails under Rosetta (Armadillo) |
@@ -158,7 +159,7 @@ Programs in `helpers/` that a test names with `Wrapper:`:
 - `occupy-exe-base` loads a small library (compiled with `xcrun clang` on first use) into every Wine process of the run. It takes an address range that the test names, before Wine maps anything there.
 - `mono-output` loads a small library (compiled with `xcrun clang` on first use) into every Wine process of the run. It makes every output device look like one channel at 16 kHz (`WMB_MONO_RATE` changes the rate) to CoreAudio's callers, as a Bluetooth headset in call mode does.
 - `tree-env NAME=<path> ...` sets each variable to a path inside the release tree (`WINEDLLPATH_DXMT=lib/dxmt`), as a launcher would.
-- `slow-fork` loads a small library (compiled with `xcrun clang` on first use) into every Wine process of the run. In the test's own process, once the test has created the file `WMB_SLOW_FORK_FILE` names, `fork()` waits 30 s, as it can under Rosetta on a busy Mac.
+- `slow-fork` loads a small library (compiled with `xcrun clang` on first use) into every Wine process of the run. In the test's own process, once the test has created the file `WMB_SLOW_FORK_FILE` names, `fork()` waits 30 s and so, under Rosetta, does `dlclose()`, as they can under Rosetta on a busy Mac.
 - `kill-server <name>` kills the wineserver with SIGKILL once the program prints `<name>: ready`, and passes when the program then exits within 10 s.
 - `unserviced-exception-port` starts wine with task exception ports that nobody answers. It is compiled with `xcrun clang` on first use, and the test skips if there's no compiler.
 
