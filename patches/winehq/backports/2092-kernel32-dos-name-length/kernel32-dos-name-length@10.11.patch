@@ -23,6 +23,8 @@ Programs: none seen; found by the regression suite (renderer-dll-paths
 Seen on: macOS 27.2 (M1 Max): renderer-dll-paths, CI's host build of
  macfixes 10.11 (run 47603795102), i686 and x86_64, and 1 of 1 again on
  its tree
+No test: renderer-dll-paths fails without it on 10.11, but guards the
+ renderer DLL path patches
 Status: 10.11: 2026-12-06: macfixes 10.11 build1's tree with only kernel32.dll
  rebuilt with it: renderer-dll-paths passed 3 of 3
 
