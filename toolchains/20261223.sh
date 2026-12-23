@@ -26,10 +26,10 @@ XCODE_BUILD="27C47"
 # archive download its layer by this sha256 (from the artifact's
 # SHA256SUMS).
 TOOLCHAIN_ARCHIVE_REPO="callumgare/wine-mac-builds/toolchain"
-TOOLCHAIN_ARCHIVE_SHA256=""  # set once published
+TOOLCHAIN_ARCHIVE_SHA256="c72e5944be53a4b7016f787061ffc5613ed6c05eda0377f0fe43a6f534a52172"
 # Its sources archive (every MacPorts distfile), a layer of the same
 # artifact. The publish job copies bundled ports' sources from it.
-TOOLCHAIN_SOURCES_SHA256=""  # set once published
+TOOLCHAIN_SOURCES_SHA256="b0ec5d1eac09a5ec60f6978dcbe894d3d10936c41d41e99ae21600420c8537f6"
 
 # Everything shipped inside a build carries this minimum macOS, as Gcenx's
 # Wine binaries do.
