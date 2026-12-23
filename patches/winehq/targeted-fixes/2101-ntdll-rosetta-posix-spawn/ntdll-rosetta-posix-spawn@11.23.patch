@@ -1,0 +1,438 @@
+SPDX-License-Identifier: LGPL-2.1-or-later
+Summary: Rosetta 2: start new processes with posix_spawn instead of fork
+Category: cpu
+Kind: workaround
+Origin: wine-mac-builds
+Upstream: no
+Why: Under Rosetta, fork() waits until every other thread of the process
+ has stopped. A thread at background QoS that the scheduler starves
+ (macOS's own CoreAnalytics and Security dispatch threads, in a CEF
+ program) can hold it there for minutes once every core is busy: the
+ forking thread spins at __fork+11 while those threads have been
+ runnable for hundreds of seconds without running. Wine started every
+ process with a double fork (spawn_process, fork_and_exec,
+ __wine_unix_spawnvp), so CreateProcess froze with it. On macOS these now
+ use posix_spawn, which doesn't wait for the other threads, with file
+ actions for what the forked child did (standard input and output, the
+ new session, the working directory), SIGPIPE back to its default and the
+ environment variables exec_wineloader set. The new process is a child of
+ the caller rather than of launchd, so a thread that takes no signals
+ waits for it to exit, as the double fork's reaping did. Outside macOS
+ nothing changes.
+Programs: Big Fish's Game Manager (CEF): froze for 5-15 minutes or more
+ starting its downloader or installer on a Mac with every core busy
+Seen on: macOS 27.2.1 (M1 Max and M2 Pro): with every core busy, a native
+ x86_64 program whose background-QoS threads map, write, run and unmap
+ code waited 148 s, over 192 s (killed), 6.4 s and 7.9 s in fork; with
+ posix_spawn instead, 0.010-0.017 s worst of 60. Threads that only call
+ malloc and snprintf didn't hold fork up
+Uncertain: what about the code-writing threads holds fork up (their
+ system calls, or code Rosetta must translate), and what else the Mac
+ must be doing, isn't known: on meeka later the same day, with the
+ integration runs stopped, the native program's worst fork was 0.18 s
+ with 40 busy loops, and a Wine program with the same threads (native,
+ put in by a library) started 20 processes in under 0.1 s each on build8.
+ Threads at Windows priorities didn't hold it up either (IDLE is Mach
+ priority 0, never run even with idle cores; LOWEST is 17, which runs).
+ So create-process-no-fork stands a slow fork() in for the wait. On arm64
+ builds the process is native and fork isn't held up this way; the change
+ applies there too
+Status: 11.23: 2026-12-23: quick20261223T013415 passed create-process-no-fork
+ (build8 fails it: each start took 30 s); one build8 run of a 20-start
+ test under load hung over 300 s, later runs didn't
+
+diff --git a/dlls/ntdll/unix/loader.c b/dlls/ntdll/unix/loader.c
+index 28c0d0b..66f2fe0 100644
+--- a/dlls/ntdll/unix/loader.c
++++ b/dlls/ntdll/unix/loader.c
+@@ -646,6 +646,111 @@ NTSTATUS exec_wineloader( char **argv, int socketfd, const struct pe_image_info
+ }
+ 
+ 
++#ifdef __APPLE__
++
++/* the environment for a spawned process: ours, with the variables in "overrides" set */
++static char **spawn_environment( char **overrides )
++{
++    char **env = environ, **ret;
++    unsigned int count = 0, n = 0, i, j;
++
++    while (env[count]) count++;
++    for (j = 0; overrides[j]; j++) count++;
++    if (!(ret = malloc( (count + 1) * sizeof(*ret) ))) return NULL;
++
++    for (i = 0; env[i]; i++)
++    {
++        for (j = 0; overrides[j]; j++)
++        {
++            size_t len = strchr( overrides[j], '=' ) - overrides[j] + 1;
++            if (!strncmp( env[i], overrides[j], len )) break;
++        }
++        if (!overrides[j]) ret[n++] = env[i];
++    }
++    for (j = 0; overrides[j]; j++) ret[n++] = overrides[j];
++    ret[n] = NULL;
++    return ret;
++}
++
++static int spawn_loader( pid_t *pid, char **argv, const posix_spawn_file_actions_t *actions,
++                         short flags, char **env )
++{
++    posix_spawnattr_t attr;
++    sigset_t sigdefault;
++    int ret;
++
++    posix_spawnattr_init( &attr );
++    sigemptyset( &sigdefault );
++    sigaddset( &sigdefault, SIGPIPE );
++    posix_spawnattr_setsigdefault( &attr, &sigdefault );
++    posix_spawnattr_setflags( &attr, flags | POSIX_SPAWN_SETSIGDEF );
++#ifdef __aarch64__
++    posix_spawnattr_set_4k_page_size_np( &attr );
++    ret = posix_spawn( pid, argv[0], actions, &attr, argv, env );
++    posix_spawnattr_destroy( &attr );
++    if (!ret) return 0;
++    posix_spawnattr_init( &attr );
++    posix_spawnattr_setsigdefault( &attr, &sigdefault );
++    posix_spawnattr_setflags( &attr, flags | POSIX_SPAWN_SETSIGDEF );
++#endif
++    ret = posix_spawn( pid, argv[0], actions, &attr, argv, env );
++    posix_spawnattr_destroy( &attr );
++    return ret;
++}
++
++/***********************************************************************
++ *           spawn_wineloader
++ *
++ * Start the loader as exec_wineloader would exec it, in a new process, with posix_spawn.
++ * Under Rosetta, fork() waits for every other thread of the process to stop, and a
++ * starved background-QoS thread can hold it there for minutes on a busy Mac.
++ * argv[0] and argv[1] must be reserved, as for exec_wineloader.
++ */
++NTSTATUS spawn_wineloader( pid_t *pid, char **argv, int socketfd, const struct pe_image_info *pe_info,
++                           char *winedebug, const posix_spawn_file_actions_t *actions, short flags )
++{
++    static char noexec[] = "WINELOADERNOEXEC=1";
++    WORD machine = pe_info->machine;
++    char preloader_reserve[64], socket_env[64];
++    char *overrides[5], **env, *alt;
++    unsigned int count = 0;
++    int ret = ENOENT;
++
++    if (pe_info->image_flags & IMAGE_FLAGS_ComPlusNativeReady)
++        machine = is_machine_64bit( native_machine ) ? IMAGE_FILE_MACHINE_AMD64 : native_machine;
++
++    if (winedebug) overrides[count++] = winedebug;
++    snprintf( socket_env, sizeof(socket_env), "WINESERVERSOCKET=%u", socketfd );
++    overrides[count++] = socket_env;
++    if (!is_machine_64bit( pe_info->machine ) && pe_info->base && !pe_info->wine_fakedll)
++    {
++        snprintf( preloader_reserve, sizeof(preloader_reserve), "WINEPRELOADRESERVE=%x-%x",
++                  (UINT)pe_info->base, (UINT)(pe_info->base + pe_info->map_size) );
++        overrides[count++] = preloader_reserve;
++    }
++    overrides[count++] = noexec;
++    overrides[count] = NULL;
++    if (!(env = spawn_environment( overrides ))) return STATUS_NO_MEMORY;
++
++    if ((alt = get_alternate_wineloader( machine )))
++    {
++        argv[1] = alt;
++        ret = spawn_loader( pid, argv + 1, actions, flags, env );
++        free( alt );
++    }
++    if (ret)
++    {
++        argv[1] = (char *)wineloader;
++        ret = spawn_loader( pid, argv + 1, actions, flags, env );
++    }
++    free( env );
++    if (ret) WARN( "posix_spawn of the loader failed: %s\n", strerror( ret ));
++    return ret ? STATUS_INVALID_IMAGE_FORMAT : STATUS_SUCCESS;
++}
++
++#endif /* __APPLE__ */
++
++
+ /***********************************************************************
+  *           exec_wineserver
+  *
+diff --git a/dlls/ntdll/unix/process.c b/dlls/ntdll/unix/process.c
+index 1d10948..bf9c818 100644
+--- a/dlls/ntdll/unix/process.c
++++ b/dlls/ntdll/unix/process.c
+@@ -59,6 +59,11 @@
+ #ifdef HAVE_MACH_MACH_H
+ # include <mach/mach.h>
+ #endif
++#ifdef __APPLE__
++# include <crt_externs.h>
++# include <pthread.h>
++# include <spawn.h>
++#endif
+ 
+ #include "ntstatus.h"
+ #include "windef.h"
+@@ -367,6 +372,7 @@ done:
+ }
+ 
+ 
++#ifndef __APPLE__
+ /***********************************************************************
+  *           set_stdio_fd
+  */
+@@ -385,6 +391,7 @@ static void set_stdio_fd( int stdin_fd, int stdout_fd )
+     if (stdout_fd != 1) dup2( stdout_fd, 1 );
+     if (fd != -1) close( fd );
+ }
++#endif
+ 
+ 
+ /***********************************************************************
+@@ -396,6 +403,125 @@ static BOOL is_unix_console_handle( HANDLE handle )
+ }
+ 
+ 
++#ifdef __APPLE__
++
++/* Under Rosetta, fork() waits for every other thread of the process to stop, and a starved
++ * background-QoS thread (one of the system's own) can hold it there for minutes when every
++ * core is busy. posix_spawn doesn't wait for them, so on macOS processes are started with it. */
++
++static BOOL needs_new_session( const RTL_USER_PROCESS_PARAMETERS *params )
++{
++    return (peb && peb->ProcessParameters &&
++            params->ProcessGroupId != peb->ProcessParameters->ProcessGroupId) ||
++           params->ConsoleHandle == CONSOLE_HANDLE_ALLOC ||
++           params->ConsoleHandle == CONSOLE_HANDLE_ALLOC_NO_WINDOW ||
++           params->ConsoleHandle == NULL;
++}
++
++/* the file actions for what set_stdio_fd and the closes after it did in the forked child */
++static void add_stdio_actions( posix_spawn_file_actions_t *actions, BOOL new_session,
++                               int stdin_fd, int stdout_fd, int unixdir )
++{
++    int in = new_session ? -1 : stdin_fd, out = new_session ? -1 : stdout_fd;
++
++    if (in == -1) posix_spawn_file_actions_addopen( actions, 0, "/dev/null", O_RDWR, 0 );
++    else if (in != 0) posix_spawn_file_actions_adddup2( actions, in, 0 );
++    if (out == -1) posix_spawn_file_actions_addopen( actions, 1, "/dev/null", O_RDWR, 0 );
++    else if (out != 1) posix_spawn_file_actions_adddup2( actions, out, 1 );
++
++    if (stdin_fd != -1 && stdin_fd != 0) posix_spawn_file_actions_addclose( actions, stdin_fd );
++    if (stdout_fd != -1 && stdout_fd != 1 && stdout_fd != stdin_fd)
++        posix_spawn_file_actions_addclose( actions, stdout_fd );
++
++    if (unixdir != -1)
++    {
++        /* posix_spawn_file_actions_addfchdir replaced it in macOS 26 */
++#pragma clang diagnostic push
++#pragma clang diagnostic ignored "-Wdeprecated-declarations"
++        posix_spawn_file_actions_addfchdir_np( actions, unixdir );
++#pragma clang diagnostic pop
++        posix_spawn_file_actions_addclose( actions, unixdir );
++    }
++}
++
++static void *reap_thread( void *arg )
++{
++    pid_t pid = (pid_t)(LONG_PTR)arg, ret;
++
++    do ret = waitpid( pid, NULL, 0 ); while (ret < 0 && errno == EINTR);
++    return NULL;
++}
++
++/* the double fork left no child to reap; a spawned process is our child, so wait for it */
++static void reap_in_background( pid_t pid )
++{
++    pthread_attr_t attr;
++    pthread_t thread;
++    sigset_t all, old;
++
++    sigfillset( &all );
++    pthread_sigmask( SIG_SETMASK, &all, &old );  /* the thread takes no signals */
++    pthread_attr_init( &attr );
++    pthread_attr_setdetachstate( &attr, PTHREAD_CREATE_DETACHED );
++    pthread_attr_setstacksize( &attr, 64 * 1024 );
++    if (pthread_create( &thread, &attr, reap_thread, (void *)(LONG_PTR)pid ))
++        WARN( "no thread to reap process %d\n", pid );
++    pthread_attr_destroy( &attr );
++    pthread_sigmask( SIG_SETMASK, &old, NULL );
++}
++
++static void init_spawn_attr( posix_spawnattr_t *attr, short flags )
++{
++    sigset_t sigdefault;
++
++    posix_spawnattr_init( attr );
++    sigemptyset( &sigdefault );
++    sigaddset( &sigdefault, SIGPIPE );
++    posix_spawnattr_setsigdefault( attr, &sigdefault );
++    posix_spawnattr_setflags( attr, flags | POSIX_SPAWN_SETSIGDEF );
++}
++
++/***********************************************************************
++ *           spawn_process
++ */
++static NTSTATUS spawn_process( const RTL_USER_PROCESS_PARAMETERS *params, int socketfd,
++                               int unixdir, char *winedebug, const struct pe_image_info *pe_info )
++{
++    NTSTATUS status;
++    int stdin_fd = -1, stdout_fd = -1;
++    posix_spawn_file_actions_t actions;
++    BOOL new_session = needs_new_session( params );
++    pid_t pid;
++    char **argv;
++
++    if (wine_server_handle_to_fd( params->hStdInput, FILE_READ_DATA, &stdin_fd, NULL ) &&
++        isatty(0) && is_unix_console_handle( params->hStdInput ))
++        stdin_fd = 0;
++
++    if (wine_server_handle_to_fd( params->hStdOutput, FILE_WRITE_DATA, &stdout_fd, NULL ) &&
++        isatty(1) && is_unix_console_handle( params->hStdOutput ))
++        stdout_fd = 1;
++
++    posix_spawn_file_actions_init( &actions );
++    add_stdio_actions( &actions, new_session, stdin_fd, stdout_fd, unixdir );
++
++    if (!(argv = build_argv( &params->CommandLine, 2 ))) status = STATUS_NO_MEMORY;
++    else
++    {
++        status = spawn_wineloader( &pid, argv, socketfd, pe_info, winedebug, &actions,
++                                   new_session ? POSIX_SPAWN_SETSID : 0 );
++        if (!status) reap_in_background( pid );
++        free( argv );
++    }
++    posix_spawn_file_actions_destroy( &actions );
++
++    if (stdin_fd != -1 && stdin_fd != 0) close( stdin_fd );
++    if (stdout_fd != -1 && stdout_fd != 1) close( stdout_fd );
++    return status;
++}
++
++#else  /* __APPLE__ */
++
+ /***********************************************************************
+  *           spawn_process
+  */
+@@ -463,12 +589,34 @@ static NTSTATUS spawn_process( const RTL_USER_PROCESS_PARAMETERS *params, int so
+     return status;
+ }
+ 
++#endif  /* __APPLE__ */
++
+ 
+ /***********************************************************************
+  *           __wine_unix_spawnvp
+  */
+ NTSTATUS WINAPI __wine_unix_spawnvp( char * const argv[], int wait )
+ {
++#ifdef __APPLE__
++    posix_spawnattr_t attr;
++    pid_t pid, wret;
++    int status, err;
++
++    init_spawn_attr( &attr, 0 );
++    err = posix_spawnp( &pid, argv[0], NULL, &attr, argv, *_NSGetEnviron() );
++    posix_spawnattr_destroy( &attr );
++    if (err) return errno_to_status( err );
++
++    if (!wait)
++    {
++        reap_in_background( pid );
++        return 0;
++    }
++    while (pid != (wret = waitpid( pid, &status, 0 )))
++        if (wret == -1 && errno != EINTR) break;
++    if (pid == wret && WIFEXITED(status)) return WEXITSTATUS(status);
++    return 255;  /* abnormal exit with an abort or an interrupt */
++#else
+     pid_t pid, wret;
+     int fd[2], status, err;
+ 
+@@ -514,6 +662,7 @@ NTSTATUS WINAPI __wine_unix_spawnvp( char * const argv[], int wait )
+ 
+     close( fd[0] );
+     return err;
++#endif  /* __APPLE__ */
+ }
+ 
+ 
+@@ -563,6 +712,53 @@ NTSTATUS wow64_wine_spawnvp( void *args )
+ static NTSTATUS fork_and_exec( OBJECT_ATTRIBUTES *attr, const char *unix_name, int unixdir,
+                                const RTL_USER_PROCESS_PARAMETERS *params )
+ {
++#ifdef __APPLE__
++    posix_spawn_file_actions_t actions;
++    posix_spawnattr_t spawnattr;
++    BOOL new_session = needs_new_session( params );
++    int stdin_fd = -1, stdout_fd = -1, err;
++    NTSTATUS status = STATUS_SUCCESS;
++    char **argv;
++    pid_t pid;
++
++    if (wine_server_handle_to_fd( params->hStdInput, FILE_READ_DATA, &stdin_fd, NULL ) &&
++        isatty(0) && is_unix_console_handle( params->hStdInput ))
++        stdin_fd = 0;
++
++    if (wine_server_handle_to_fd( params->hStdOutput, FILE_WRITE_DATA, &stdout_fd, NULL ) &&
++        isatty(1) && is_unix_console_handle( params->hStdOutput ))
++        stdout_fd = 1;
++
++    posix_spawn_file_actions_init( &actions );
++    add_stdio_actions( &actions, new_session, stdin_fd, stdout_fd, unixdir );
++    init_spawn_attr( &spawnattr, new_session ? POSIX_SPAWN_SETSID : 0 );
++
++    if (!(argv = build_argv( &params->CommandLine, 0 ))) err = ENOMEM;
++    else
++    {
++        err = posix_spawn( &pid, unix_name, &actions, &spawnattr, argv, *_NSGetEnviron() );
++        free( argv );
++    }
++    posix_spawnattr_destroy( &spawnattr );
++    posix_spawn_file_actions_destroy( &actions );
++
++    switch (err)
++    {
++    case 0:      reap_in_background( pid ); break;
++    case EPERM:
++    case EACCES: status = STATUS_ACCESS_DENIED; break;
++    case ENOENT: status = STATUS_OBJECT_NAME_NOT_FOUND; break;
++    case EMFILE:
++    case ENFILE: status = STATUS_TOO_MANY_OPENED_FILES; break;
++    case ENOEXEC:
++    case EINVAL: status = STATUS_INVALID_IMAGE_FORMAT; break;
++    default:     status = STATUS_NO_MEMORY; break;
++    }
++
++    if (stdin_fd != -1 && stdin_fd != 0) close( stdin_fd );
++    if (stdout_fd != -1 && stdout_fd != 1) close( stdout_fd );
++    return status;
++#else
+     pid_t pid;
+     int fd[2], stdin_fd = -1, stdout_fd = -1;
+     char **argv;
+@@ -652,6 +848,7 @@ static NTSTATUS fork_and_exec( OBJECT_ATTRIBUTES *attr, const char *unix_name, i
+     if (stdin_fd != -1 && stdin_fd != 0) close( stdin_fd );
+     if (stdout_fd != -1 && stdout_fd != 1) close( stdout_fd );
+     return status;
++#endif  /* __APPLE__ */
+ }
+ 
+ static NTSTATUS alloc_handle_list( const PS_ATTRIBUTE *handles_attr, obj_handle_t **handles, data_size_t *handles_len )
+diff --git a/dlls/ntdll/unix/unix_private.h b/dlls/ntdll/unix/unix_private.h
+index 9c64e96..1632d42 100644
+--- a/dlls/ntdll/unix/unix_private.h
++++ b/dlls/ntdll/unix/unix_private.h
+@@ -244,6 +244,11 @@ extern void *create_startup_info( const UNICODE_STRING *nt_image, ULONG process_
+                                   const struct pe_image_info *pe_info, DWORD *info_size );
+ extern char *get_alternate_wineloader( WORD machine );
+ extern NTSTATUS exec_wineloader( char **argv, int socketfd, const struct pe_image_info *pe_info );
++#ifdef __APPLE__
++#include <spawn.h>
++extern NTSTATUS spawn_wineloader( pid_t *pid, char **argv, int socketfd, const struct pe_image_info *pe_info,
++                                  char *winedebug, const posix_spawn_file_actions_t *actions, short flags );
++#endif
+ extern NTSTATUS load_builtin( struct pe_mapping_info *pe_mapping, USHORT machine,
+                               SECTION_IMAGE_INFORMATION *info, void **module, SIZE_T *size,
+                               ULONG_PTR limit_low, ULONG_PTR limit_high, off_t offset );

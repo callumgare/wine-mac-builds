@@ -570,6 +570,18 @@ projects.
   the parent decrypts itself (~45 s at ~97%), then gives the child about
   35-40 s before both exit, 84-94 s after Play; the Game Manager then
   logs `HandleError <SKU> 802`.
+- A program that freezes in CreateProcess on a busy Mac, with a spindump
+  showing the calling thread "running" at `__fork+11` and threads of the
+  same process at priority 4 runnable but not run for minutes, is Rosetta's
+  fork waiting for every other thread to stop (Big Fish's Game Manager,
+  2026-12-23). From `ntdll-rosetta-posix-spawn` on, Wine on macOS starts
+  processes with `posix_spawn`, which doesn't wait; a `fork()` left
+  anywhere else in Wine can still freeze this way. Reproducing it needs
+  more than busy cores: a native x86_64 program with background-QoS threads
+  that write and run code stalled in fork for minutes on meeka while the
+  integration runs used it, and not at all later the same day with 40
+  busy loops. Windows thread priorities don't make such threads (IDLE is
+  Mach priority 0, which never runs; LOWEST is 17, which runs).
 - `tools/scan16 <game folder>` reads every Windows file's headers and lists
   the 16-bit ones (NE), DOS ones, and 32-bit ones that import 16-bit
   thunks (LoadLibrary16, QT_Thunk and the like, often by ordinal). No 16-bit
