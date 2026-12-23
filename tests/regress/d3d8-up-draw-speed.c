@@ -21,8 +21,8 @@
  * vertex processing whose streaming buffer an earlier large UP draw has
  * grown to a few MB. Each frame ends by reading a pixel back from the back
  * buffer, which waits for the frame (Present could wait for vsync
- * instead). Passes when the software frames take less than RATIO times as
- * long as the hardware ones. On a 2026 Mac mini: about 1.5x with the fix,
+ * instead). Passes when the fastest software frame takes less than RATIO
+ * times as long as the fastest hardware one. On a 2026 Mac mini: about 1.5x with the fix,
  * about 45x without. The window is never shown.
  */
 
@@ -65,13 +65,15 @@ static int read_pixel(IDirect3DDevice8 *dev)
     return 1;
 }
 
-/* Seconds per frame of UP quads on a new device with the given vertex
- * processing; grow: draw something large first. -1 on failure. */
+/* Seconds the fastest frame of UP quads took on a new device with the given vertex
+ * processing; grow: draw something large first. -1 on failure. The fastest,
+ * not the mean: other work on the Mac can only slow a frame down, and a
+ * burst of it during one device's frames failed a good build. */
 static double frame_time(IDirect3D8 *d3d, HWND hwnd, DWORD vp, int grow)
 {
     D3DPRESENT_PARAMETERS pp = {0};
     IDirect3DDevice8 *dev;
-    double start = 0, t = -1;
+    double start, took, t = -1, best = 0;
     HRESULT hr;
     int f, q;
 
@@ -96,15 +98,17 @@ static double frame_time(IDirect3D8 *d3d, HWND hwnd, DWORD vp, int grow)
     }
     for (f = 0; f < FRAMES + 2; f++)
     {
-        if (f == 2) start = now();  /* the first frames warm up */
+        start = now();
         IDirect3DDevice8_Clear(dev, 0, NULL, D3DCLEAR_TARGET, 0xff000000, 1.0f, 0);
         IDirect3DDevice8_BeginScene(dev);
         for (q = 0; q < QUADS; q++)
             IDirect3DDevice8_DrawPrimitiveUP(dev, D3DPT_TRIANGLEFAN, 2, quads[q], sizeof(struct vertex));
         IDirect3DDevice8_EndScene(dev);
         if (!read_pixel(dev)) goto done;
+        took = now() - start;
+        if (f >= 2 && (f == 2 || took < best)) best = took;  /* the first frames warm up */
     }
-    t = (now() - start) / FRAMES;
+    t = best;
 done:
     IDirect3DDevice8_Release(dev);
     return t;
