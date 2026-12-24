@@ -1,0 +1,24 @@
+#!/bin/bash
+# SPDX-License-Identifier: LGPL-2.1-or-later
+#
+# guard-malloc <command> [args...]: runs the command with macOS's Guard
+# Malloc in every Wine process, so that touching freed memory in a Unix
+# library faults there and then. A fault inside a Unix call only returns
+# c0000005 to the Windows side, which may not notice, so the test also fails
+# (1) when Wine's +seh output shows one. The program's own failure or skip
+# comes first.
+lib=/usr/lib/libgmalloc.dylib
+out="${TMPDIR:-/tmp}/wmb-guard-malloc-$$.log"
+trap 'rm -f "$out"' EXIT
+rc=0
+WINEDEBUG=+seh DYLD_INSERT_LIBRARIES="$lib" "$@" > "$out" 2>&1 || rc=$?
+cat "$out"
+[[ $rc -eq 0 ]] || exit $rc
+if ! grep -a -q 'GuardMalloc' "$out"; then
+    echo "guard-malloc: FAILED: Guard Malloc wasn't loaded, so this shows nothing"
+    exit 1
+fi
+if grep -a -E 'returning to user mode .*ret=c0000005' "$out" | head -3 | sed 's/^/guard-malloc: /' | grep .; then
+    echo "guard-malloc: FAILED: a Unix call touched memory that isn't allocated"
+    exit 1
+fi

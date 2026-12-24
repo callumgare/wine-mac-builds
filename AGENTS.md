@@ -592,7 +592,12 @@ projects.
   in a native x86_64 program with 0, 100 and 300 idle threads: `dlclose`,
   `mprotect` of library code, `fork` and `dlopen` take longer with each
   thread; `munmap` of other code and `posix_spawn` hardly do.
-  `ntdll-rosetta-keep-unixlibs` stops Wine unloading its Unix libraries.
+  `ntdll-rosetta-keep-unixlibs` stops Wine unloading its Unix libraries. A
+  library kept that way must reset any static data it frees when its DLL is
+  freed: `wineps.so` didn't, and corrupted the heap on its second load. `nm
+  -nm <lib>.so` lists a library's writable data (`__data`, `__bss`,
+  `__common`) to check; the `guard-malloc` test helper shows where freed
+  memory is touched.
 - `tools/scan16 <game folder>` reads every Windows file's headers and lists
   the 16-bit ones (NE), DOS ones, and 32-bit ones that import 16-bit
   thunks (LoadLibrary16, QT_Thunk and the like, often by ordinal). No 16-bit
