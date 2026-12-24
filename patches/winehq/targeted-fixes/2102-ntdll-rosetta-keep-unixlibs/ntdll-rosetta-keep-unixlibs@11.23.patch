@@ -50,7 +50,8 @@ Status: 11.23: 2026-12-24: quick20261223T212323 passed free-library-no-dlclose
  11.23: 2026-12-24: quick20261224T012639, with them, passed wineps-reload
  (the build without them fails it). crypt32, secur32, winspool, opengl32,
  winecoreaudio, dwrite, winegstreamer and others loaded and freed three
- times under Guard Malloc without a fault. Iji not yet run on it
+ times under Guard Malloc without a fault. Iji ran in 24 of 24
+ launches on it
 
 diff --git a/dlls/ntdll/unix/virtual.c b/dlls/ntdll/unix/virtual.c
 --- a/dlls/ntdll/unix/virtual.c
