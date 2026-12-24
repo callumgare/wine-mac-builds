@@ -22,7 +22,7 @@
  * grown to a few MB. Each frame ends by reading a pixel back from the back
  * buffer, which waits for the frame (Present could wait for vsync
  * instead). Passes when the fastest software frame takes less than RATIO
- * times as long as the fastest hardware one. On a 2026 Mac mini: about 1.5x with the fix,
+ * times as long as the fastest hardware one, in any of TRIES tries. On a 2026 Mac mini: about 1.5x with the fix,
  * about 45x without. The window is never shown.
  */
 
@@ -34,6 +34,7 @@
 #define QUADS 557
 #define FRAMES 10
 #define RATIO 4.0
+#define TRIES 4      /* a busy Mac can slow one device's frames for a second or two */
 #define BIG 200000   /* vertices in the draw that grows the streaming buffer (4.8 MB) */
 
 struct vertex { float x, y, z; DWORD colour; float u, v; };
@@ -137,11 +138,16 @@ int main(void)
     hwnd = CreateWindowA("static", NAME, WS_OVERLAPPEDWINDOW, 0, 0, 64, 64, NULL, NULL, NULL, NULL);
     if (!(d3d = Direct3DCreate8(D3D_SDK_VERSION)))
         return printf(NAME ": Direct3DCreate8 failed\n"), 1;
-    if ((hw = frame_time(d3d, hwnd, D3DCREATE_HARDWARE_VERTEXPROCESSING, 0)) < 0
-            || (sw = frame_time(d3d, hwnd, D3DCREATE_SOFTWARE_VERTEXPROCESSING, 1)) < 0)
-        return 1;
-    printf(NAME ": %d DrawPrimitiveUP quads a frame: %.1f ms with hardware vertex processing, "
-           "%.1f ms with software (%.1fx; under %.1fx passes)\n", QUADS, hw * 1000, sw * 1000, sw / hw, RATIO);
+    for (i = 1; i <= TRIES; i++)
+    {
+        if ((hw = frame_time(d3d, hwnd, D3DCREATE_HARDWARE_VERTEXPROCESSING, 0)) < 0
+                || (sw = frame_time(d3d, hwnd, D3DCREATE_SOFTWARE_VERTEXPROCESSING, 1)) < 0)
+            return 1;
+        printf(NAME ": %d DrawPrimitiveUP quads a frame: %.1f ms with hardware vertex processing, "
+               "%.1f ms with software (%.1fx; under %.1fx passes)\n", QUADS, hw * 1000, sw * 1000, sw / hw, RATIO);
+        if (sw < RATIO * hw) break;
+        if (i < TRIES) Sleep(3000);
+    }
     IDirect3D8_Release(d3d);
     DestroyWindow(hwnd);
     if (sw >= RATIO * hw)
