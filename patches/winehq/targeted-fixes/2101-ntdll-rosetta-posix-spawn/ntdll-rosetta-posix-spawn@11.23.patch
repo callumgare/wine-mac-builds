@@ -39,7 +39,9 @@ Uncertain: what about the code-writing threads holds fork up (their
  applies there too
 Status: 11.23: 2026-12-23: quick20261223T013415 passed create-process-no-fork
  (build8 fails it: each start took 30 s); one build8 run of a 20-start
- test under load hung over 300 s, later runs didn't
+ test under load hung over 300 s, later runs didn't.
+ 11.23: 2026-12-25: Second Chance's full run 18 on quick20261225T094754: 86
+ games passed, 0 failed (50 not owned, 13 without an installer)
 
 diff --git a/dlls/ntdll/unix/loader.c b/dlls/ntdll/unix/loader.c
 index 28c0d0b..66f2fe0 100644

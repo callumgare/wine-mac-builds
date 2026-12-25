@@ -23,8 +23,10 @@ Uncertain: why that thread crashed isn't known; with this patch Steam ends
 Related: winemac-gl-context-dealloc-off-main-thread
 Status: 11.23: 2026-12-25: quick20261225T094754 passed system-thread-fault-exit
  (i686 and x86_64: the process ended within 64 ms); quick20261224T012639,
- without the patch, failed it 4 of 4 (still running after 20 s). Not yet
- confirmed with Steam
+ without the patch, failed it 4 of 4 (still running after 20 s).
+ 11.23: 2026-12-25: Second Chance's full run 18 on quick20261225T094754: 86
+ games passed, 0 failed. No macOS thread crashed in it, so it doesn't show
+ the patch at work: not yet confirmed with Steam
 
 diff --git a/dlls/ntdll/unix/thread.c b/dlls/ntdll/unix/thread.c
 --- a/dlls/ntdll/unix/thread.c

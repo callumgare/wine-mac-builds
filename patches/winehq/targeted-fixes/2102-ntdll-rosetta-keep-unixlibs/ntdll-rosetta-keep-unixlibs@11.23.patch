@@ -51,7 +51,9 @@ Status: 11.23: 2026-12-24: quick20261223T212323 passed free-library-no-dlclose
  (the build without them fails it). crypt32, secur32, winspool, opengl32,
  winecoreaudio, dwrite, winegstreamer and others loaded and freed three
  times under Guard Malloc without a fault. Iji ran in 24 of 24
- launches on it
+ launches on it.
+ 11.23: 2026-12-25: Second Chance's full run 18 on quick20261225T094754: 86
+ games passed, 0 failed, no loader_section time-outs
 
 diff --git a/dlls/ntdll/unix/virtual.c b/dlls/ntdll/unix/virtual.c
 --- a/dlls/ntdll/unix/virtual.c
