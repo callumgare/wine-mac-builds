@@ -4,7 +4,7 @@
 # it uses these. Written by tools/pin; review changes like code.
 
 WINE_VERSION="11.6"
-TOOLCHAIN="20261115"
+TOOLCHAIN="20261223"
 
 WINE_URL="https://dl.winehq.org/wine/source/11.x/wine-11.6.tar.xz"
 WINE_SHA256="d49d166975478f609e6a9cdbda0a07c65a3b795e061fc454d3f1034c828d19e0"

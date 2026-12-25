@@ -11,8 +11,8 @@
 # already built on the self-hosted Mac outside a VM (./wmb toolchain <id>
 # --archive), which must be in ~/wmb-runner/prebuilt/ there. These aren't
 # attested, since this run didn't build them; toolchains/<id>.sh says where
-# they were built. For a toolchain no image can build yet (20261203, arm64:
-# the macOS 27 Xcode image is untried).
+# they were built. For a toolchain no image can build (20261203 was built
+# this way; its successor 20261224, arm64 too, was built in a VM).
 #
 # Manual only; never on pull requests, whose code the self-hosted runner
 # must never run.

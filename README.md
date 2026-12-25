@@ -55,7 +55,7 @@ Where these builds differ from others, and why, is in
 The same commands run on a developer's Mac and in CI:
 
 ```sh
-./wmb vm toolchain 20261111 --archive   # once: the libraries and compilers, in a fresh VM
+./wmb vm toolchain 20261223 --archive   # once: the libraries and compilers, in a fresh VM
 ./wmb vm build wine 11.21               # -> vm-share/out/wine-11.21-build1-macos-x86_64.tar.xz
 ```
 

@@ -18,8 +18,8 @@ XCODE_BUILD="27C47"
 
 # The published archive.
 TOOLCHAIN_ARCHIVE_REPO="callumgare/wine-mac-builds/toolchain"
-TOOLCHAIN_ARCHIVE_SHA256=""  # set once published
-TOOLCHAIN_SOURCES_SHA256=""  # set once published
+TOOLCHAIN_ARCHIVE_SHA256="34d71dc5b3efd54cd4a985bf4ae526cfb3f14be162bdc955ef957d2e2fe72a75"
+TOOLCHAIN_SOURCES_SHA256="204eb358b3fe9a08ee7f3c9678bd625a46748e0cae96a8e87dac20a845ffa69c"
 
 # WineHQ's README for 11.23: "macOS 27 (for ARM64)". Its loader is linked
 # -x86_64_layout_emulation, which macOS 26.6 can't load (dyld can't map

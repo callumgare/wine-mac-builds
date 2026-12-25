@@ -3,7 +3,7 @@
 # Pinned inputs for wine 11.22. Written by tools/pin; review changes like code.
 
 WINE_VERSION="11.22"
-TOOLCHAIN="20261115"
+TOOLCHAIN="20261223"
 
 WINE_URL="https://dl.winehq.org/wine/source/11.x/wine-11.22.tar.xz"
 WINE_SHA256="f172e9c1be73e862057deae1f0e03ce95919986c5df8a18e1c0829c34863c9ee"

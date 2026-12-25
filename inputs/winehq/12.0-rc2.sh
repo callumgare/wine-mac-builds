@@ -4,9 +4,9 @@
 # it uses these. Written by tools/pin; review changes like code.
 
 WINE_VERSION="12.0-rc2"
-TOOLCHAIN="20261115"
+TOOLCHAIN="20261223"
 # macos-arm64 builds' toolchain (toolchains/<id>.sh with TOOLCHAIN_ARCH=arm64).
-TOOLCHAIN_ARM64="20261203"
+TOOLCHAIN_ARM64="20261224"
 
 WINE_URL="https://dl.winehq.org/wine/source/12.0/wine-12.0-rc2.tar.xz"
 WINE_SHA256="0e4c8123a2ba8566712be857b0167d746fcb2a9c41d350163edb07f6d515f278"
