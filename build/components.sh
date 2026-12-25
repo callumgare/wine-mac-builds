@@ -139,8 +139,7 @@ build_dxmt() {
     local llvm="$TC/libexec/llvm-dxmt"
     [[ $WMB_ARCH == arm64 ]] || die "dxmt is built for arm64 builds only (x86_64 builds: not yet)"
     [[ -f "$llvm/lib/libLLVMCore.a" ]] || die "dxmt: toolchain $TOOLCHAIN has no LLVM for DXMT ($llvm)"
-    xcrun --find metal >/dev/null 2>&1 && xcrun metal --version >/dev/null 2>&1 ||
-        die "dxmt: Xcode's Metal Toolchain isn't installed (xcodebuild -downloadComponent MetalToolchain)"
+    check_metal
     S="$CW/dxmt-$version"
     fetch_component dxmt "$version" "$S"
     local map="/wmb/components/dxmt-$version"

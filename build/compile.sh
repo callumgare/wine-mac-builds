@@ -35,6 +35,9 @@ load_toolchain "$TOOLCHAIN"
 # it can.
 check_signing
 check_loader_signing
+# DXMT's shaders are compiled after Wine, with Xcode's Metal Toolchain: a
+# download of its own, which an Xcode update removes.
+if [[ " ${BUNDLE[*]:-} " == *" dxmt:"* ]]; then check_metal; fi
 
 W="$WMB_WORK_DIR/$BUILD_ID"
 SRC="$BUILD_SRC"      # without the build number; see load_build_inputs

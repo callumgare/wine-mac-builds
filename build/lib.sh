@@ -352,6 +352,12 @@ load_toolchain() {
     TC="$WMB_TOOLCHAINS_DIR/$id"
 }
 
+# check_metal: Xcode's Metal compiler works (xcrun finds a stub without it).
+check_metal() {
+    xcrun metal --version >/dev/null 2>&1 ||
+        die "dxmt: Xcode's Metal Toolchain isn't installed (xcodebuild -downloadComponent MetalToolchain)"
+}
+
 # check_oahd [limit]: stop before a step that runs under Rosetta when oahd,
 # Rosetta's daemon, holds more than limit ports (default WMB_OAHD_MAX_PORTS,
 # or 160000; 0 skips). A full build's compile adds about 100,000 itself, so
