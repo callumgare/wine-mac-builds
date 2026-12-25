@@ -444,6 +444,10 @@ projects.
   callee-saved registers as block pointers (with `mach_vm_read_overwrite`)
   and name the block's invoke function: that names the code that made it.
   This is how `winemac-gl-context-dealloc-off-main-thread`'s crash was found.
+  From `ntdll-system-thread-fault-exit` on, that message is followed by the
+  thread's native stack as addresses (name the system ones with `atos -p`
+  as above, before the next reboot) and the process ends; before it, the
+  process stayed, half dead, and hung later.
 - A GUI program started straight from an SSH session can't reach the
   window server (Wine logs "no driver could be loaded"). Start it as a
   one-off LaunchAgent in the user's GUI session instead: a plist with

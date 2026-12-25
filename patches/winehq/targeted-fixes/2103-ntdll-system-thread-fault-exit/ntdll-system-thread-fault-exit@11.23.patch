@@ -1,0 +1,95 @@
+SPDX-License-Identifier: LGPL-2.1-or-later
+Summary: End the process when a thread that macOS started crashes, instead of leaving it hung
+Category: system
+Kind: fix
+Origin: wine-mac-builds
+Upstream: candidate (WineHQ's master has the same code, 2026-12-24)
+Why: A fault in a thread Wine didn't create (a macOS framework's own thread)
+ can't be passed to the program, so send_debug_event ends the process. It
+ did so with NtTerminateProcess, a server request, but such a thread has no
+ server connection: get_thread_data() is NULL there, and
+ server_call_unlocked faulted reading request_fd from it. The process was
+ left running without the thread, and with any lock it held still taken.
+ End the process with abort_process, which needs no server. Before that,
+ log the thread's native call stack, as addresses, since the message gave
+ only the faulting address.
+Programs: Steam (hung while installing a game, 2026-12-24: a macOS thread
+ crashed in objc_release while handling a notice that the disk's purgeable
+ space had changed, and Steam's next two free-space queries never returned)
+Uncertain: why that thread crashed isn't known; with this patch Steam ends
+ at once instead of hanging. Wine finds a thread's data from its stack
+ pointer in the signal handlers, and for such a thread that reads whatever
+ is on its stack, so a fault may still not be recognised as one.
+Related: winemac-gl-context-dealloc-off-main-thread
+Status: 11.23: 2026-12-25: quick20261225T094754 passed system-thread-fault-exit
+ (i686 and x86_64: the process ended within 64 ms); quick20261224T012639,
+ without the patch, failed it 4 of 4 (still running after 20 s). Not yet
+ confirmed with Steam
+
+diff --git a/dlls/ntdll/unix/thread.c b/dlls/ntdll/unix/thread.c
+--- a/dlls/ntdll/unix/thread.c
++++ b/dlls/ntdll/unix/thread.c
+@@ -65,6 +65,7 @@
+ #ifdef __APPLE__
+ #include <CoreFoundation/CoreFoundation.h>
+ #include <mach/mach.h>
++#include <mach/mach_vm.h>
+ #endif
+ #ifdef __FreeBSD__
+ #include <sys/thr.h>
+@@ -1636,6 +1637,41 @@
+ #endif
+ 
+ 
++#ifdef __APPLE__
++/***********************************************************************
++ *           log_system_thread_stack
++ *
++ * Print the native call stack of a fault in a thread that Wine didn't
++ * create, as addresses only: naming them (dladdr) takes dyld's lock, which
++ * the thread may hold. The address of a function here is printed as well, to
++ * work out where ntdll.so is. mach_vm_read_overwrite copes with a bad frame
++ * pointer.
++ */
++static void log_system_thread_stack( const CONTEXT *context )
++{
++    ULONG_PTR frame[2], next;
++    mach_vm_size_t size;
++    unsigned int i;
++
++#ifdef __aarch64__
++    next = context->Fp;
++#else
++    next = context->Rbp;
++#endif
++    ERR_(seh)( "native stack (log_system_thread_stack is at %p):\n", log_system_thread_stack );
++    for (i = 0; i < 40 && next && !(next & 7); i++)
++    {
++        size = 0;
++        if (mach_vm_read_overwrite( mach_task_self(), next, sizeof(frame),
++                                    (mach_vm_address_t)frame, &size ) || size != sizeof(frame)) break;
++        ERR_(seh)( "  %u: %p\n", i, (void *)frame[1] );
++        if (frame[0] <= next) break;
++        next = frame[0];
++    }
++}
++#endif
++
++
+ /**********************************************************************
+  *           send_debug_event
+  *
+@@ -1654,7 +1690,12 @@
+     if (!data->teb)
+     {
+         ERR_(seh)( "Exception %x in system thread at %p\n", rec->ExceptionCode, rec->ExceptionAddress );
+-        NtTerminateProcess( NtCurrentProcess(), rec->ExceptionCode );
++#ifdef __APPLE__
++        log_system_thread_stack( context );
++#endif
++        /* not NtTerminateProcess: this thread has no server connection, so a
++         * request would fault again and leave the process running */
++        abort_process( rec->ExceptionCode );
+     }
+ 
+     if (!peb->BeingDebugged) return 0;  /* no debugger present */
