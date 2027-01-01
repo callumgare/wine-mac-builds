@@ -533,6 +533,11 @@ projects.
   context id, and `show-layer <context>` shows it in a window with a
   CALayerHost, in the same login session (a Screen Slots slot); check
   the picture with a screenshot.
+  OpenGL resizes: `tools/wmh-testhost/resize-gl.c` clears at three sizes
+  with no present in between, which aborted in Metal ("failed assertion",
+  "bytesPerRow") while one texture was moved from surface to surface. It
+  prints "done" either way, so look for the assertion in the log, and turn
+  EmulateModeset off: with it on, the bug doesn't show.
 - Before blaming Wine for an input method problem, type the same keys into
   a minimal native view that implements `NSTextInputClient` and logs every
   call (a few dozen lines of Swift, launched as an app bundle in a slot),

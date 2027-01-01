@@ -91,7 +91,12 @@ Expects before it: winemac-centre-fullscreen-gdi,
 Related: winemac-clip-follows-window, winemac-cocoa-start-wait; cursor
  clips go through macdrv_clip_cursor, which host mode hooks, and host mode
  still waits for Cocoa to start
-Status: 11.23: 2026-12-04: Second Chance's host with view layers (its main,
+Status: 11.23: 2027-01-01: a new texture for each new size, x86_64 quick
+ build 20270101T045351 under wmh-testhost, EmulateModeset off:
+ tools/wmh-testhost/resize-gl.c fails a Metal assertion 3 of 3 on build 9,
+ 0 of 3 with it; BootyVille (MonoGame) hangs 1 of 1 on build 9, draws 2 of 2
+ with it. On: resize-gl.c passes 1 of 1 on both, BootyVille draws 1 of 1
+ 11.23: 2026-12-04: Second Chance's host with view layers (its main,
  3f6f6de2), in a Screen Slots slot, x86_64 quick build with view layers and
  the Rosetta fault fix: Key Fairy Demo on DXMT drew in the host's window,
  took clicks and exited cleanly.
@@ -2360,7 +2365,7 @@ index 41ff0ca..9cb7f77 100644
  };
  
  static struct macdrv_context *macdrv_context_from_opengl_context(struct opengl_context *base)
-@@ -58,6 +60,290 @@ static const struct opengl_funcs *funcs;
+@@ -58,6 +60,298 @@ static const struct opengl_funcs *funcs;
  static const struct opengl_driver_funcs macdrv_driver_funcs;
  static const struct opengl_drawable_funcs macdrv_surface_funcs;
  
@@ -2492,6 +2497,14 @@ index 41ff0ca..9cb7f77 100644
 +    host_pglGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &prev_read);
 +    host_pglGetIntegerv(GL_RENDERBUFFER_BINDING, &prev_rb);
 +
++    /* A new size gets a new texture. macOS can still have a clear of the old
++       one to do, and does it with the old size on the new surface: Metal then
++       aborts the program ("bytesPerRow must be greater or equal to"). */
++    if (e->tex && (e->width != d->width || e->height != d->height))
++    {
++        host_pglDeleteTextures(1, &e->tex);
++        e->tex = 0;
++    }
 +    if (!e->fbo) host_pglGenFramebuffers(1, &e->fbo);
 +    if (!e->tex) host_pglGenTextures(1, &e->tex);
 +    if (!e->depth) host_pglGenRenderbuffers(1, &e->depth);
@@ -2651,7 +2664,7 @@ index 41ff0ca..9cb7f77 100644
  static void (*pglCopyColorTable)(GLenum target, GLenum internalformat, GLint x, GLint y,
                                   GLsizei width);
  static void (*pglCopyPixels)(GLint x, GLint y, GLsizei width, GLsizei height, GLenum type);
-@@ -1138,12 +1424,31 @@ static BOOL init_gl_info(void)
+@@ -1138,12 +1432,31 @@ static BOOL init_gl_info(void)
  static BOOL macdrv_surface_create(struct client_surface *client, int format, struct opengl_drawable **drawable)
  {
      TRACE("client %s, format %d, drawable %p\n", debugstr_client_surface(client), format, drawable);
@@ -2683,7 +2696,7 @@ index 41ff0ca..9cb7f77 100644
  }
  
  static void macdrv_context_select_drawable(struct macdrv_context *context, struct opengl_drawable *drawable)
-@@ -1152,6 +1457,15 @@ static void macdrv_context_select_drawable(struct macdrv_context *context, struc
+@@ -1152,6 +1465,15 @@ static void macdrv_context_select_drawable(struct macdrv_context *context, struc
  
      TRACE("context %p, drawable %s\n", context, debugstr_opengl_drawable(drawable));
  
@@ -2699,7 +2712,7 @@ index 41ff0ca..9cb7f77 100644
      if (drawable && drawable->client)
      {
          struct macdrv_client_surface *surface = impl_from_client_surface(drawable->client);
-@@ -1658,6 +1972,7 @@ static void macdrv_surface_flush(struct opengl_drawable *base, UINT flags)
+@@ -1658,6 +1980,7 @@ static void macdrv_surface_flush(struct opengl_drawable *base, UINT flags)
      if (flags & GL_FLUSH_PRESENT)
      {
          macdrv_flush_opengl_context(context->context);
@@ -2707,7 +2720,7 @@ index 41ff0ca..9cb7f77 100644
          client_surface_present(base->client);
      }
  }
-@@ -1838,6 +2153,10 @@ static struct opengl_context *macdrv_context_create(const struct opengl_context_
+@@ -1838,6 +2161,10 @@ static struct opengl_context *macdrv_context_create(const struct opengl_context_
          return NULL;
      }
      context->swap_interval = INT_MIN;
@@ -2718,7 +2731,7 @@ index 41ff0ca..9cb7f77 100644
  
      TRACE("created context %p/%p/%p\n", context, context->context, context->base.host_context);
      return &context->base;
-@@ -1861,6 +2180,7 @@ static BOOL macdrv_context_activate(struct opengl_context *base, struct opengl_d
+@@ -1861,6 +2188,7 @@ static BOOL macdrv_context_activate(struct opengl_context *base, struct opengl_d
      CGLSetCurrentContext(context->base.host_context);
      macdrv_context_select_drawable(context, draw);
      CGLSetCurrentContext(context->base.host_context);
@@ -2726,7 +2739,7 @@ index 41ff0ca..9cb7f77 100644
  
      return TRUE;
  }
-@@ -2331,6 +2651,17 @@ static void macdrv_glCompressedTexSubImage3D(GLenum target, GLint level, GLint x
+@@ -2331,6 +2659,17 @@ static void macdrv_glCompressedTexSubImage3D(GLenum target, GLint level, GLint x
  
  static void *macdrv_get_proc_address(const char *name)
  {
@@ -2744,7 +2757,7 @@ index 41ff0ca..9cb7f77 100644
      /* redirect some standard OpenGL functions */
      if (!strcmp(name, "glCopyPixels")) return macdrv_glCopyPixels;
      if (!strcmp(name, "glGetString")) return macdrv_glGetString;
-@@ -2355,6 +2686,7 @@ static BOOL macdrv_surface_swap(struct opengl_drawable *base)
+@@ -2355,6 +2694,7 @@ static BOOL macdrv_surface_swap(struct opengl_drawable *base)
      {
          macdrv_context_select_drawable(context, base);
          macdrv_flush_opengl_context(context->context);
@@ -2752,7 +2765,7 @@ index 41ff0ca..9cb7f77 100644
      }
      client_surface_present(base->client);
      return TRUE;
-@@ -2377,6 +2709,7 @@ static BOOL macdrv_cleanup_thread(void)
+@@ -2377,6 +2717,7 @@ static BOOL macdrv_cleanup_thread(void)
      if (!(context = macdrv_context_from_opengl_context(NtCurrentTeb()->glReserved2))) return TRUE;
      macdrv_context_select_drawable(context, NULL);
      CGLSetCurrentContext(NULL);
@@ -2760,7 +2773,7 @@ index 41ff0ca..9cb7f77 100644
      return TRUE;
  }
  
-@@ -2399,7 +2732,7 @@ static const struct opengl_driver_funcs macdrv_driver_funcs =
+@@ -2399,7 +2740,7 @@ static const struct opengl_driver_funcs macdrv_driver_funcs =
  
  static const struct opengl_drawable_funcs macdrv_surface_funcs =
  {
