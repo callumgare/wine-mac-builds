@@ -1,0 +1,66 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: LGPL-2.1-or-later
+"""tools/missing-builds [--since VERSION]
+
+Lists the Wine versions from VERSION on (default 11.23) that a flavour has
+no complete build of, one per line, oldest first within each flavour:
+
+    <flavour> <version> unbuilt    pinned, but no build has a release
+                                   (drafts count) for every platform the
+                                   flavour lists
+    <flavour> <version> unpinned   released by WineHQ, not in VERSIONS
+
+Release candidates are listed for wine only, as in detect.yml. Uses the gh
+CLI's login, which needs write access to see drafts; GH_TOKEN can choose an
+account.
+"""
+import argparse
+import os
+import pathlib
+import re
+import subprocess
+import sys
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "build"))
+import patches as P  # noqa: E402
+
+REPO = os.environ.get("GH_REPO", "callumgare/wine-mac-builds")
+
+
+def run(*cmd):
+    return subprocess.run(cmd, check=True, stdout=subprocess.PIPE, text=True, cwd=ROOT).stdout
+
+
+def built(tags, flavour, version):
+    """The platforms of each of the version's builds: {number: {arch}}."""
+    prefix = "wine-" if flavour == "wine" else f"wine-{flavour}-"
+    tag_re = re.compile(re.escape(f"{prefix}{version}-build") + r"(\d+)-macos-(\w+)")
+    builds = {}
+    for m in filter(None, map(tag_re.fullmatch, tags)):
+        builds.setdefault(int(m.group(1)), set()).add(m.group(2))
+    return builds
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--since", default="11.23")
+    since = P.version_key(ap.parse_args().since)
+    tags = run("gh", "api", "--paginate", f"repos/{REPO}/releases?per_page=100",
+               "-q", ".[].tag_name").split()
+    for flavour in ("wine", "macfixes"):
+        for v in sorted(P.flavour(flavour)["versions"], key=P.version_key):
+            if P.version_key(v) < since:
+                continue
+            want = set(run("/bin/bash", "-c", 'source build/lib.sh; build_platforms "$1" "$2"',
+                           "platforms", flavour, v).split())
+            if not any(want <= have for have in built(tags, flavour, v).values()):
+                print(flavour, v, "unbuilt")
+        rc = ["--release-candidates"] if flavour == "wine" else []
+        for v in run("tools/new-releases", flavour, *rc).split():
+            if P.version_key(v) >= since:
+                print(flavour, v, "unpinned")
+
+
+if __name__ == "__main__":
+    main()
