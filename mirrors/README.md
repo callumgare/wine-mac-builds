@@ -8,7 +8,7 @@ Each `<name>.json` lists the files with their sha256, where they came from
 and their source, which is published beside them. The `mirror` workflow
 pushes them to `ghcr.io/callumgare/wine-mac-builds/<name>:<tag>`, one layer
 per file, so a file's layer digest is its sha256. A tag is never pushed
-twice.
+twice, and never deleted: others download the files by digest.
 
 To add one: write its `.json`, put the files in `~/wmb-mirror/<name>/` on the
 self-hosted Mac, and start the workflow with the name. Mirror only what its
