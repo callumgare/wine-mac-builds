@@ -1,0 +1,21 @@
+{
+  "name": "otvdm",
+  "tag": "dev2714-pr1636",
+  "title": "otvdm dev2714 (pull request 1636)",
+  "description": "An unofficial copy, not an otvdm release. otvdm-master-2714.zip is unchanged from otvdm's CI (AppVeyor build 2714, 2026-11-24): master with pull request 1636 (https://github.com/otya128/winevdm/pull/1636), which isn't merged. Built from otya128/winevdm commit 5b9081d88b9db72b34450efed5f8439dddd741ee, whose source is beside it (https://github.com/otya128/winevdm/tree/5b9081d88b9db72b34450efed5f8439dddd741ee). Official releases: https://github.com/otya128/winevdm/releases",
+  "url": "https://github.com/otya128/winevdm/tree/5b9081d88b9db72b34450efed5f8439dddd741ee",
+  "revision": "5b9081d88b9db72b34450efed5f8439dddd741ee",
+  "licenses": "GPL-2.0",
+  "files": [
+    {
+      "name": "otvdm-master-2714.zip",
+      "type": "application/zip",
+      "sha256": "f56c6207901fbc9695bd144ca6c46ae7ff4f52d0d617ce61929b23df4c9e9ff7"
+    },
+    {
+      "name": "winevdm-5b9081d88b9db72b34450efed5f8439dddd741ee.tar.gz",
+      "type": "application/gzip",
+      "sha256": "aa3281dabc6c04c544c546fb842987977d214be3c93eb72ea52f8d30ece4ef79"
+    }
+  ]
+}

@@ -64,6 +64,9 @@ projects.
   `./wmb standalone <name> <version>` and pushed to GitHub's container
   registry by `.github/workflows/standalone.yml`, not released; see
   components/README.md.
+- `mirrors/`: other projects' files we host unchanged because the original
+  is gone (an otvdm CI build), pushed to the same registry by
+  `.github/workflows/mirror.yml`. See [mirrors/README.md](mirrors/README.md).
 - `tests/regress/`: one small program per bug a fix guards against. See
   [tests/regress/README.md](tests/regress/README.md).
 - `build/`: the build steps (compile, package, smoke, regress, manifest,
